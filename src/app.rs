@@ -22,13 +22,13 @@ use crate::model::{
 use crate::scan::{self, ScanResult};
 use crate::ui::{
     self, ACCENT, ACCENT_LIGHT, BG_MAIN, BG_MAIN_BOTTOM, BG_MAIN_TOP, BG_SIDEBAR,
-    BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_STATUS, BG_STATUS_HI, BG_TOP, BG_TOP_HI, BORDER,
+    BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_TOP, BG_TOP_HI, BORDER,
     BORDER_STRONG, ButtonKind, CARD, CARD_ALT, CARD_HOVER, CARD_SELECTED, CYAN, FAINT, GREEN,
     Icon, INPUT_BG, LogoTextures, MUTED, ORANGE, RED, SHADOW_CARD, SHADOW_FLOAT, TEXT, TEXT_SOFT,
     VIOLET,
     action_button, alpha, badge, badge_icon, bold, bold_font, check_box, draw_icon, kind_color,
     kind_icon, label_text, mix, paint_app_avatar, paint_hgradient, paint_icon_tile,
-    paint_icon_tile_rect, paint_progress_bar, paint_sheen, paint_top_highlight, paint_vgradient,
+    paint_icon_tile_rect, paint_progress_bar, paint_top_highlight, paint_vgradient,
     risk_color, small_action_button, stat_tile, text_button, toggle_chip,
 };
 use crate::uninstall::{self, ProcInfo};
@@ -925,6 +925,8 @@ impl App {
 
     fn top_bar(&mut self, ui: &mut egui::Ui) {
         let mut refresh_clicked = false;
+        let mut open_quarantine = false;
+        let mut open_log = false;
         egui::Panel::top("top_bar")
             .frame(egui::Frame::NONE.fill(BG_TOP))
             .show(ui, |ui| {
@@ -948,10 +950,10 @@ impl App {
                     alpha(ACCENT, 0),
                 );
                 egui::Frame::NONE
-                    .inner_margin(Margin::symmetric(16, 9))
+                    .inner_margin(Margin::symmetric(16, 8))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
-            // 品牌标志
+                            // 品牌标志
                             let (logo_rect, _) =
                                 ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
                             ui.painter().image(
@@ -985,13 +987,7 @@ impl App {
                                 Icon::Apps,
                             )
                             .on_hover_text("注册表中读取到的已安装软件条目总数（含被筛选隐藏的条目）");
-                            badge_icon(
-                                ui,
-                                &format!("隔离备份 {}", self.quarantine.len()),
-                                CYAN,
-                                Icon::Archive,
-                            )
-                            .on_hover_text("隔离区中保存的备份数量，可在底部状态栏打开「隔离区管理」");
+
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if winutil::is_admin() {
                                     badge_icon(ui, "管理员权限", GREEN, Icon::ShieldCheck)
@@ -1015,113 +1011,7 @@ impl App {
                                 {
                                     refresh_clicked = true;
                                 }
-                            });
-                        });
-                    });
-            });
-        if refresh_clicked {
-            self.on_refresh_clicked();
-        }
-    }
-
-    // -----------------------------------------------------------------------
-    // 底栏
-    // -----------------------------------------------------------------------
-
-    fn status_bar(&mut self, ui: &mut egui::Ui) {
-        egui::Panel::bottom("status_bar")
-            .frame(egui::Frame::NONE.fill(BG_STATUS))
-            .show(ui, |ui| {
-                ui.style_mut().interaction.selectable_labels = false;
-                let full = ui.max_rect();
-                paint_vgradient(ui.painter(), full, BG_STATUS_HI, BG_STATUS);
-                ui.painter().hline(
-                    full.x_range(),
-                    full.top() + 0.5,
-                    Stroke::new(1.0, BORDER),
-                );
-                if self.job.is_some() {
-                    let t = ui.input(|i| i.time);
-                    paint_sheen(
-                        ui.painter(),
-                        Rect::from_min_size(full.min, vec2(full.width(), 2.0)),
-                        t,
-                        ACCENT,
-                    );
-                }
-                egui::Frame::NONE
-                    .inner_margin(Margin::symmetric(16, 6))
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            if let Some(job) = &self.job {
-                                ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
-                                ui.label(label_text(&job.label, 12.5, ACCENT_LIGHT));
-                                ui.label(label_text(
-                                    format!(
-                                        "已用时 {}",
-                                        util::format_duration(job.started.elapsed())
-                                    ),
-                                    12.0,
-                                    MUTED,
-                                ));
-                                if matches!(job.kind, JobKind::Uninstall)
-                                    && !job.skip.load(Ordering::Relaxed)
-                                    && small_action_button(
-                                        ui,
-                                        Some(Icon::Bolt),
-                                        "不再等待",
-                                        ButtonKind::Warning,
-                                        true,
-                                    )
-                                    .on_hover_text(
-                                        "卸载主程序已退出但仍在等待其后台子进程时，点击可立即停止等待并开始扫描残留",
-                                    )
-                                    .clicked()
-                                {
-                                    job.skip.store(true, Ordering::Relaxed);
-                                }
-                                if let Some(last) = job.log.last() {
-                                    ui.label(label_text(
-                                        util::truncate(last, 64),
-                                        12.0,
-                                        MUTED,
-                                    ));
-                                }
-                            } else {
-                                let dot_color = if self.current_app.is_some() {
-                                    GREEN
-                                } else {
-                                    CYAN
-                                };
-                                let (r, _) =
-                                    ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-                                ui::paint_glow(ui.painter(), r.center(), 11.0, dot_color, 0.35);
-                                ui.painter().circle_filled(r.center(), 3.2, dot_color);
-                                ui.painter().circle_stroke(
-                                    r.center(),
-                                    5.2,
-                                    Stroke::new(1.0, alpha(dot_color, 70)),
-                                );
-                                ui.label(label_text(
-                                    util::truncate(&self.status, 90),
-                                    12.3,
-                                    TEXT_SOFT,
-                                ));
-                            }
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if small_action_button(
-                                    ui,
-                                    Some(Icon::Archive),
-                                    &format!("隔离区管理 ({})", self.quarantine.len()),
-                                    ButtonKind::AccentTinted,
-                                    true,
-                                )
-                                .on_hover_text("查看、还原或永久删除隔离备份")
-                                .clicked()
-                                {
-                                    self.show_quarantine = true;
-                                    self.refresh_quarantine();
-                                }
+                                ui.add_space(2.0);
                                 if small_action_button(
                                     ui,
                                     Some(Icon::Folder),
@@ -1132,17 +1022,115 @@ impl App {
                                 .on_hover_text(log::log_path().display().to_string())
                                 .clicked()
                                 {
-                                    let dir = log::log_path()
-                                        .parent()
-                                        .map(|p| p.to_path_buf())
-                                        .unwrap_or_else(util::log_dir);
-                                    let _ = std::fs::create_dir_all(&dir);
-                                    util::open_folder(&dir);
+                                    open_log = true;
                                 }
+                                ui.add_space(2.0);
+                                if small_action_button(
+                                    ui,
+                                    Some(Icon::Archive),
+                                    &format!("隔离区管理 ({})", self.quarantine.len()),
+                                    ButtonKind::AccentTinted,
+                                    true,
+                                )
+                                .on_hover_text("查看、还原或永久删除隔离备份")
+                                .clicked()
+                                {
+                                    open_quarantine = true;
+                                }
+                                ui.add_space(8.0);
+
+                                // 状态区：占据剩余宽度，过长自动省略
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    if let Some(job) = &self.job {
+                                        ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
+                                        ui.add_space(2.0);
+                                        ui.add(
+                                            egui::Label::new(label_text(
+                                                &job.label,
+                                                12.5,
+                                                ACCENT_LIGHT,
+                                            ))
+                                            .truncate()
+                                            .selectable(false),
+                                        );
+                                        ui.label(label_text(
+                                            format!(
+                                                "已用时 {}",
+                                                util::format_duration(job.started.elapsed())
+                                            ),
+                                            12.0,
+                                            MUTED,
+                                        ));
+                                        if matches!(job.kind, JobKind::Uninstall)
+                                            && !job.skip.load(Ordering::Relaxed)
+                                            && small_action_button(
+                                                ui,
+                                                Some(Icon::Bolt),
+                                                "不再等待",
+                                                ButtonKind::Warning,
+                                                true,
+                                            )
+                                            .on_hover_text(
+                                                "卸载主程序已退出但仍在等待其后台子进程时，点击可立即停止等待并开始扫描残留",
+                                            )
+                                            .clicked()
+                                        {
+                                            job.skip.store(true, Ordering::Relaxed);
+                                        }
+                                    } else {
+                                        let dot_color = if self.current_app.is_some() {
+                                            GREEN
+                                        } else {
+                                            CYAN
+                                        };
+                                        let (r, _) = ui.allocate_exact_size(
+                                            vec2(12.0, 12.0),
+                                            Sense::hover(),
+                                        );
+                                        ui::paint_glow(
+                                            ui.painter(),
+                                            r.center(),
+                                            11.0,
+                                            dot_color,
+                                            0.35,
+                                        );
+                                        ui.painter().circle_filled(r.center(), 3.2, dot_color);
+                                        ui.painter().circle_stroke(
+                                            r.center(),
+                                            5.2,
+                                            Stroke::new(1.0, alpha(dot_color, 70)),
+                                        );
+                                        ui.add_space(2.0);
+                                        ui.add(
+                                            egui::Label::new(label_text(
+                                                self.status.clone(),
+                                                12.3,
+                                                TEXT_SOFT,
+                                            ))
+                                            .truncate()
+                                            .selectable(false),
+                                        );
+                                    }
+                                });
                             });
                         });
                     });
             });
+        if refresh_clicked {
+            self.on_refresh_clicked();
+        }
+        if open_quarantine {
+            self.show_quarantine = true;
+            self.refresh_quarantine();
+        }
+        if open_log {
+            let dir = log::log_path()
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(util::log_dir);
+            let _ = std::fs::create_dir_all(&dir);
+            util::open_folder(&dir);
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -3230,7 +3218,6 @@ impl eframe::App for App {
         self.qa_tick(ui.ctx());
 
         self.top_bar(ui);
-        self.status_bar(ui);
         self.app_list_panel(ui);
         self.central_panel(ui);
 
@@ -3981,7 +3968,7 @@ fn render_report(ui: &mut egui::Ui, rep: &CleanReport) {
                 ui.add_space(6.0);
                 ui.add(
                     egui::Label::new(label_text(
-                        "隔离备份位置 · 可在底部状态栏打开「隔离区管理」一键还原。",
+                        "隔离备份位置 · 可在顶栏打开「隔离区管理」一键还原。",
                         11.5,
                         MUTED,
                     ))
