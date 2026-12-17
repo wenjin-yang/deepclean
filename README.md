@@ -1,5 +1,7 @@
 # DeepClean
 
+**中文** | [English](README.en.md) | [日本語](README.ja.md)
+
 用 Rust 编写的 Windows 深度卸载与残留痕迹清理工具（桌面图形界面，egui / eframe）。
 
 它不仅能调用软件自带的官方卸载程序，还会在卸载后扫描并清理软件遗留的文件、目录、快捷方式、注册表项/值、服务、计划任务、Prefetch、崩溃报告等痕迹。默认采用**隔离备份、可恢复**的清理方式，也提供需要二次确认的**永久删除**。
@@ -22,7 +24,7 @@
 - **锁定文件处理**：无法立即删除的文件通过 `MoveFileExW(MOVEFILE_DELAY_UNTIL_REBOOT)` 安排在下次重启后删除，并在报告中标注。
 - **隔离区管理**：列出每次备份的软件名、项数、大小、时间与可还原状态，支持逐份还原、永久删除备份、打开目录。
 - **UAC 提权**：启动时若当前不是管理员，会提示以管理员身份重新启动（`--no-elevate` 可跳过）。
-- **日志**：写入 `%LOCALAPPDATA%\DeepClean\logs\deepclean.log`，界面底部可一键打开。
+- **日志**：写入 `%LOCALAPPDATA%\DeepClean\logs\deepclean.log`，界面顶部栏可一键打开。
 
 ## 构建
 
