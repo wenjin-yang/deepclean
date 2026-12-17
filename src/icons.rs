@@ -120,18 +120,16 @@ fn expand_env_vars(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if let Some(end) = input[i + 1..].find('%') {
+        if bytes[i] == b'%'
+            && let Some(end) = input[i + 1..].find('%') {
                 let name = &input[i + 1..i + 1 + end];
-                if !name.is_empty() {
-                    if let Ok(val) = std::env::var(name) {
+                if !name.is_empty()
+                    && let Ok(val) = std::env::var(name) {
                         out.push_str(&val);
                         i = i + end + 2;
                         continue;
                     }
-                }
             }
-        }
         out.push(bytes[i] as char);
         i += 1;
     }
@@ -173,7 +171,7 @@ fn pick_exe_in_dir(dir: &Path, app_name: &str) -> Option<PathBuf> {
         } else {
             3
         };
-        if best.as_ref().map_or(true, |(s, _)| score < *s) {
+        if best.as_ref().is_none_or(|(s, _)| score < *s) {
             best = Some((score, path));
         }
     }

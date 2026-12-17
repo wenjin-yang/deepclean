@@ -29,21 +29,19 @@ fn logger() -> &'static Mutex<Option<File>> {
 pub fn init() {
     // 简单轮转：超过 2MB 时重开新文件
     let path = log_path();
-    if let Ok(meta) = std::fs::metadata(&path) {
-        if meta.len() > 2 * 1024 * 1024 {
+    if let Ok(meta) = std::fs::metadata(&path)
+        && meta.len() > 2 * 1024 * 1024 {
             let _ = std::fs::remove_file(&path);
         }
-    }
     let _ = logger();
     write("================ DeepClean 启动 ================");
 }
 
 pub fn write(msg: &str) {
     let line = format!("[{}] {}\n", util::now_string(), msg);
-    if let Ok(mut guard) = logger().lock() {
-        if let Some(f) = guard.as_mut() {
+    if let Ok(mut guard) = logger().lock()
+        && let Some(f) = guard.as_mut() {
             let _ = f.write_all(line.as_bytes());
             let _ = f.flush();
         }
-    }
 }

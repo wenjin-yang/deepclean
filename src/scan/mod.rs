@@ -142,7 +142,7 @@ impl Matcher {
             if v.chars().count() < 3 {
                 continue;
             }
-            if self.names.iter().any(|n| *n == v) {
+            if self.names.contains(&v) {
                 return true;
             }
         }
@@ -277,7 +277,7 @@ fn dedupe(items: &mut Vec<Leftover>) {
                 if existing.note.is_empty() {
                     existing.note = item.note;
                 } else if !item.note.is_empty() {
-                    existing.note.push_str("；");
+                    existing.note.push('；');
                     existing.note.push_str(&item.note);
                 }
             }

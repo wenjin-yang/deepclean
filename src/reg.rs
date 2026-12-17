@@ -92,7 +92,7 @@ pub fn u32_to_vtype(v: u32) -> RegType {
 /// 将注册表字符串值（UTF-16LE）解码为 String。
 pub fn decode_utf16(bytes: &[u8], multi: bool) -> String {
     let units: Vec<u16> = bytes
-        .chunks_exact(2)
+        .as_chunks::<2>().0.iter()
         .map(|c| u16::from_le_bytes([c[0], c[1]]))
         .collect();
     if multi {
@@ -176,10 +176,8 @@ pub fn read_dword(key: &RegKey, name: &str) -> Option<u32> {
 /// 枚举一个键下的所有值，返回 (值名, 文本形式内容)。
 pub fn enum_values_text(key: &RegKey) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    for item in key.enum_values() {
-        if let Ok((name, raw)) = item {
-            out.push((name, raw_to_string(&raw)));
-        }
+    for (name, raw) in key.enum_values().flatten() {
+        out.push((name, raw_to_string(&raw)));
     }
     out
 }

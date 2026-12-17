@@ -50,11 +50,10 @@ pub fn build(app: &InstalledApp, silent: bool) -> Option<Launch> {
     }
 
     // 2) UninstallString 本身是 msiexec
-    if raw.to_lowercase().contains("msiexec") {
-        if let Some(guid) = extract_msi_guid(raw) {
+    if raw.to_lowercase().contains("msiexec")
+        && let Some(guid) = extract_msi_guid(raw) {
             return Some(msi_launch(&guid, silent));
         }
-    }
 
     // 3) 普通卸载程序
     let (program, args) = parse_command(raw)?;
@@ -218,8 +217,8 @@ pub fn app_exe_stems(app: &InstalledApp) -> Vec<String> {
     if let Some((prog, _)) = parse_command(&app.quiet_uninstall_string) {
         push_path(&prog);
     }
-    if !app.install_location.is_empty() {
-        if let Ok(rd) = std::fs::read_dir(&app.install_location) {
+    if !app.install_location.is_empty()
+        && let Ok(rd) = std::fs::read_dir(&app.install_location) {
             for e in rd.flatten().take(60) {
                 let n = e.file_name().to_string_lossy().to_lowercase();
                 if n.ends_with(".exe") && !is_generic_exe(&n) {
@@ -227,7 +226,6 @@ pub fn app_exe_stems(app: &InstalledApp) -> Vec<String> {
                 }
             }
         }
-    }
     out.sort();
     out.dedup();
     out
@@ -263,7 +261,7 @@ pub fn related_processes(app: &InstalledApp) -> Vec<ProcInfo> {
         let exe_norm = util::norm_str_path(&exe_path);
         let in_install = !install_norm.is_empty() && util::path_is_within(&exe_norm, &install_norm);
         let in_windows = exe_norm.starts_with(&(windir.clone() + "\\"));
-        let name_match = !in_windows && stems.iter().any(|s| *s == name);
+        let name_match = !in_windows && stems.contains(&name);
         if in_install || name_match {
             out.push(ProcInfo {
                 pid,

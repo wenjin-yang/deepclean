@@ -376,22 +376,20 @@ fn app_paths(m: &Matcher, items: &mut Vec<Leftover>) {
 /// 收集一个 Classes 键下与“启动命令/图标”相关的文本。
 fn class_command_text(hive: &str, path: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
-    if let Some(key) = reg::open(hive, path) {
-        if let Some(v) = reg::read_string(&key, "") {
+    if let Some(key) = reg::open(hive, path)
+        && let Some(v) = reg::read_string(&key, "") {
             parts.push(v);
         }
-    }
     for suffix in [
         "DefaultIcon",
         r"shell\open\command",
         r"shell\edit\command",
         r"shell\print\command",
     ] {
-        if let Some(k) = reg::open(hive, &format!("{path}\\{suffix}")) {
-            if let Some(v) = reg::read_string(&k, "") {
+        if let Some(k) = reg::open(hive, &format!("{path}\\{suffix}"))
+            && let Some(v) = reg::read_string(&k, "") {
                 parts.push(v);
             }
-        }
     }
     parts.join("\n")
 }
