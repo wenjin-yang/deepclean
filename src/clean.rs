@@ -113,7 +113,7 @@ pub fn clean(app: &InstalledApp, items: &[Leftover], mode: CleanMode) -> CleanRe
                 }
             }
         } else {
-            let _ = std::fs::remove_dir_all(dir);
+            let _ = util::remove_dir_all_force(dir);
         }
     }
 
@@ -301,11 +301,7 @@ fn clean_one_permanent(item: &Leftover) -> Result<Outcome, String> {
                 return Ok(Outcome::skipped());
             };
             let is_dir = meta.is_dir();
-            let del = if is_dir {
-                std::fs::remove_dir_all(p)
-            } else {
-                std::fs::remove_file(p)
-            };
+            let del = util::remove_path_force(p);
             match del {
                 Ok(()) => Ok(Outcome::ok()),
                 Err(e) => {
@@ -394,14 +390,13 @@ fn delete_task(name: &str, task_file: Option<&Path>) -> Result<(), String> {
         return Ok(());
     }
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-    if let Some(tf) = task_file {
-        if tf.exists() {
+    if let Some(tf) = task_file
+        && tf.exists() {
             std::fs::remove_file(tf).map_err(|e| {
                 format!("schtasks 删除任务失败（{stderr}），且删除任务文件失败: {e}")
             })?;
             return Ok(());
         }
-    }
     Err(format!("schtasks 删除任务失败: {stderr}"))
 }
 
@@ -410,10 +405,8 @@ fn move_into_quarantine(src: &Path, dst: &Path) -> Result<bool, String> {
     if let Some(parent) = dst.parent() {
         std::fs::create_dir_all(parent).map_err(|e| format!("创建隔离目录失败: {e}"))?;
     }
-    if std::fs::rename(src, dst).is_ok() {
-        return Ok(false);
-    }
-    // 跨卷或文件被占用：先复制，再删除原位置
+    // 不用 rename / std::fs::copy：两者都会把源位置的 ACL 一起带进隔离区，
+    // 若源文件在 Program Files 下（权限受限），之后在隔离区里就无法删除。
     let is_dir = src.is_dir();
     if is_dir {
         util::copy_dir_all(src, dst).map_err(|e| format!("复制目录到隔离区失败: {e}"))?;
@@ -429,7 +422,7 @@ fn move_into_quarantine(src: &Path, dst: &Path) -> Result<bool, String> {
             }
         }
     } else {
-        std::fs::copy(src, dst).map_err(|e| format!("复制文件到隔离区失败: {e}"))?;
+        util::copy_file_fresh(src, dst).map_err(|e| format!("复制文件到隔离区失败: {e}"))?;
         match std::fs::remove_file(src) {
             Ok(()) => Ok(false),
             Err(_) => {

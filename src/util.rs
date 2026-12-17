@@ -265,6 +265,295 @@ pub fn norm_str_path(s: &str) -> String {
     s.replace('/', "\\").trim_end_matches('\\').to_lowercase()
 }
 
+/// 清除单个路径的只读属性。Windows 上只读文件会让删除以“拒绝访问”失败。
+#[cfg(windows)]
+fn clear_readonly_attr(p: &Path) {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_READONLY, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+    let wide: Vec<u16> = p.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    unsafe {
+        let attrs = GetFileAttributesW(wide.as_ptr());
+        if attrs == INVALID_FILE_ATTRIBUTES {
+            return;
+        }
+        if attrs & FILE_ATTRIBUTE_READONLY != 0 {
+            SetFileAttributesW(wide.as_ptr(), attrs & !FILE_ATTRIBUTE_READONLY);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn clear_readonly_attr(p: &Path) {
+    let Ok(md) = std::fs::symlink_metadata(p) else {
+        return;
+    };
+    let mut perms = md.permissions();
+    if perms.readonly() {
+        #[allow(clippy::permissions_set_readonly_false)]
+        perms.set_readonly(false);
+        let _ = std::fs::set_permissions(p, perms);
+    }
+}
+
+/// 递归清除只读属性。
+fn clear_readonly(p: &Path) {
+    if let Ok(md) = std::fs::symlink_metadata(p)
+        && md.is_dir()
+        && let Ok(rd) = std::fs::read_dir(p)
+    {
+        for e in rd.flatten() {
+            clear_readonly(&e.path());
+        }
+    }
+    clear_readonly_attr(p);
+}
+
+/// 删除目录，遇“拒绝访问”时先清掉只读属性再重试。
+pub fn remove_dir_all_force(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            clear_readonly(dir);
+            std::fs::remove_dir_all(dir).map_err(|_| first)
+        }
+    }
+}
+
+/// 删除文件，遇“拒绝访问”时先清掉只读属性再重试。
+pub fn remove_file_force(file: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(file) {
+        Ok(()) => Ok(()),
+        Err(first) => {
+            clear_readonly_attr(file);
+            std::fs::remove_file(file).map_err(|_| first)
+        }
+    }
+}
+
+/// 删除文件或目录，自动处理只读属性。
+pub fn remove_path_force(p: &Path) -> std::io::Result<()> {
+    let md = std::fs::symlink_metadata(p)?;
+    if md.is_dir() {
+        remove_dir_all_force(p)
+    } else {
+        remove_file_force(p)
+    }
+}
+
+/// 递归取消只读属性。
+pub fn make_writable_tree(dir: &Path) {
+    clear_readonly(dir);
+}
+
+/// 逐项递归删除目录树，返回第一个失败项（含路径）。比 std::fs::remove_dir_all 更容易定位问题。
+pub fn remove_tree(dir: &Path) -> Result<(), (PathBuf, std::io::Error)> {
+    let mut entries: Vec<PathBuf> = Vec::new();
+    for e in walkdir::WalkDir::new(dir)
+        .follow_links(false)
+        .contents_first(true)
+        .into_iter()
+    {
+        match e {
+            Ok(en) => entries.push(en.path().to_path_buf()),
+            Err(err) => {
+                let p = err
+                    .path()
+                    .map(|p| p.to_path_buf())
+                    .unwrap_or_else(|| dir.to_path_buf());
+                if let Some(io_err) = err.io_error() {
+                    return Err((p, std::io::Error::new(io_err.kind(), io_err.to_string())));
+                }
+                return Err((p, std::io::Error::other("遍历目录失败")));
+            }
+        }
+    }
+    for p in entries {
+        clear_readonly_attr(&p);
+        let is_dir = std::fs::symlink_metadata(&p).map(|m| m.is_dir()).unwrap_or(false);
+        let res = if is_dir {
+            std::fs::remove_dir(&p)
+        } else {
+            std::fs::remove_file(&p)
+        };
+        if let Err(e) = res {
+            // 再试一次：有些项只在属性清除后才能删。
+            clear_readonly_attr(&p);
+            let retry = if is_dir {
+                std::fs::remove_dir(&p)
+            } else {
+                std::fs::remove_file(&p)
+            };
+            if let Err(e2) = retry {
+                return Err((p, if e2.kind() == std::io::ErrorKind::NotFound { e } else { e2 }));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// 启用当前进程令牌里的指定特权（失败忽略）。
+#[cfg(windows)]
+fn enable_privilege(name: &str) {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED, TOKEN_ADJUST_PRIVILEGES,
+        TOKEN_PRIVILEGES, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let wname: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+    unsafe {
+        let mut token = std::mem::zeroed();
+        if OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &mut token,
+        ) == 0
+        {
+            return;
+        }
+        let mut luid = std::mem::zeroed();
+        if LookupPrivilegeValueW(std::ptr::null(), wname.as_ptr(), &mut luid) != 0 {
+            let tp = TOKEN_PRIVILEGES {
+                PrivilegeCount: 1,
+                Privileges: [windows_sys::Win32::Security::LUID_AND_ATTRIBUTES {
+                    Luid: luid,
+                    Attributes: SE_PRIVILEGE_ENABLED,
+                }],
+            };
+            AdjustTokenPrivileges(token, 0, &tp, 0, std::ptr::null_mut(), std::ptr::null_mut());
+        }
+        CloseHandle(token);
+    }
+}
+
+/// 递归接管目录树所有权并授予 Everyone / Administrators / SYSTEM 完全控制。
+/// 用于修复旧版本隔离时从 Program Files 带进来的受限 ACL。
+/// 需要管理员权限；否则返回错误但不会影响调用方继续删除。
+#[cfg(windows)]
+pub fn grant_full_control_tree(root: &Path) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, ConvertStringSidToSidW,
+        SE_FILE_OBJECT, SetNamedSecurityInfoW,
+    };
+    use windows_sys::Win32::Security::{
+        DACL_SECURITY_INFORMATION, GetSecurityDescriptorDacl, OWNER_SECURITY_INFORMATION, PSID,
+    };
+
+    fn wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+
+    enable_privilege("SeTakeOwnershipPrivilege");
+    enable_privilege("SeRestorePrivilege");
+
+    // 构造 DACL：Everyone / Administrators / SYSTEM 完全控制，可继承。
+    let sddl = wide("D:(A;OICI;FA;;;WD)(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)");
+    let mut sd = std::ptr::null_mut();
+    let ok = unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut sd,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(format!(
+            "构造安全描述符失败: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let mut present = 0i32;
+    let mut dacl = std::ptr::null_mut();
+    let mut defaulted = 0i32;
+    let dacl_ok = unsafe {
+        GetSecurityDescriptorDacl(
+            sd,
+            &mut present,
+            &mut dacl,
+            &mut defaulted,
+        )
+    };
+    if dacl_ok == 0 || present == 0 {
+        unsafe { LocalFree(sd) };
+        return Err("安全描述符缺少 DACL".to_string());
+    }
+    // 所有者设为 Administrators
+    let admins = wide("S-1-5-32-544");
+    let mut owner: PSID = std::ptr::null_mut();
+    if unsafe { ConvertStringSidToSidW(admins.as_ptr(), &mut owner) } == 0 {
+        unsafe { LocalFree(sd) };
+        return Err("构造所有者 SID 失败".to_string());
+    }
+
+    let mut failed: Option<String> = None;
+    // 自顶向下（父目录先拿到完全控制，再处理子项），避免受限子项无法打开。
+    for e in walkdir::WalkDir::new(root)
+        .follow_links(false)
+        .into_iter()
+        .flatten()
+    {
+        let p = e.path().to_path_buf();
+        let s = p.to_string_lossy();
+        // 长路径加 \\?\ 前缀，避免 API 报路径不存在。
+        let full = if s.len() >= 240 && !s.starts_with("\\\\?\\") {
+            format!("\\\\?\\{s}")
+        } else {
+            s.to_string()
+        };
+        let w: Vec<u16> = std::ffi::OsStr::new(&full)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        unsafe {
+            let e1 = SetNamedSecurityInfoW(
+                w.as_ptr(),
+                SE_FILE_OBJECT,
+                OWNER_SECURITY_INFORMATION,
+                owner,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            );
+            let e2 = SetNamedSecurityInfoW(
+                w.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                dacl,
+                std::ptr::null_mut(),
+            );
+            if e2 != 0 && failed.is_none() {
+                failed = Some(format!(
+                    "{} 设置权限失败（{}，owner错误码 {}）",
+                    p.display(),
+                    e2,
+                    e1
+                ));
+            }
+        }
+    }
+    unsafe {
+        LocalFree(sd);
+        LocalFree(owner);
+    }
+    match failed {
+        Some(msg) => Err(msg),
+        None => Ok(()),
+    }
+}
+
+#[cfg(not(windows))]
+pub fn grant_full_control_tree(root: &Path) -> Result<(), String> {
+    let _ = root;
+    Ok(())
+}
+
 pub fn path_is_within(child: &str, parent: &str) -> bool {
     if parent.is_empty() {
         return false;
@@ -303,11 +592,10 @@ pub fn read_shortcut_text(path: &Path) -> String {
     let mut i = 0;
     while i + 1 < bytes.len() {
         let u = u16::from_le_bytes([bytes[i], bytes[i + 1]]);
-        if u != 0 {
-            if let Some(c) = char::from_u32(u as u32) {
+        if u != 0
+            && let Some(c) = char::from_u32(u as u32) {
                 s.push(c);
             }
-        }
         i += 2;
     }
     s.push('\n');
@@ -378,7 +666,7 @@ pub fn is_protected_path(path: &Path) -> bool {
     if let Some(root) = Path::new(&profile).parent() {
         exact.push(norm_path(root));
     }
-    if exact.iter().any(|e| *e == p) {
+    if exact.contains(&p) {
         return true;
     }
 
@@ -476,7 +764,18 @@ pub fn open_folder(path: &Path) {
     let _ = command_hidden("explorer.exe").arg(path).spawn();
 }
 
+/// 复制单个文件但不沿用源文件的 ACL/只读属性：新建目标文件，继承目标目录的权限。
+pub fn copy_file_fresh(from: &Path, to: &Path) -> Result<(), String> {
+    let mut r = std::fs::File::open(from)
+        .map_err(|e| format!("读取文件失败 {}: {e}", from.display()))?;
+    let mut w = std::fs::File::create(to)
+        .map_err(|e| format!("创建文件失败 {}: {e}", to.display()))?;
+    std::io::copy(&mut r, &mut w).map_err(|e| format!("复制文件失败 {}: {e}", from.display()))?;
+    Ok(())
+}
+
 /// 递归复制目录内容（跳过符号链接），目标目录已存在时合并。
+/// 不用 std::fs::copy：它会连带复制源文件 ACL，导致隔离区里的文件沿用受限权限。
 pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
     std::fs::create_dir_all(dst).map_err(|e| format!("创建目录失败 {}: {e}", dst.display()))?;
     let rd = std::fs::read_dir(src).map_err(|e| format!("读取目录失败 {}: {e}", src.display()))?;
@@ -488,8 +787,7 @@ pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
         if ty.is_dir() {
             copy_dir_all(&from, &to)?;
         } else if ty.is_file() {
-            std::fs::copy(&from, &to)
-                .map_err(|e| format!("复制文件失败 {}: {e}", from.display()))?;
+            copy_file_fresh(&from, &to)?;
         }
     }
     Ok(())

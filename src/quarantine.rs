@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use crate::model::{QuarantineEntry, RestoreReport};
-use crate::{reg, util};
+use crate::{log, reg, util};
 
 pub const MANIFEST_NAME: &str = "manifest.json";
 
@@ -130,7 +130,7 @@ pub fn restore(dir: &Path) -> RestoreReport {
 
     // 全部还原成功后移除隔离条目
     if report.failed.is_empty() {
-        let _ = std::fs::remove_dir_all(dir);
+        let _ = util::remove_dir_all_force(dir);
     }
     report
 }
@@ -148,32 +148,33 @@ fn restore_path(dir: &Path, item: &ManifestItem) -> Result<(), String> {
     if src.is_dir() {
         if dst.exists() && dst.is_dir() {
             util::copy_dir_all(&src, &dst)?;
-            std::fs::remove_dir_all(&src).map_err(|e| format!("清理隔离备份失败: {e}"))?;
+            util::remove_dir_all_force(&src).map_err(|e| format!("清理隔离备份失败: {e}"))?;
         } else {
             if dst.exists() {
                 if dst.is_dir() {
-                    let _ = std::fs::remove_dir_all(&dst);
+                    let _ = util::remove_dir_all_force(&dst);
                 } else {
-                    let _ = std::fs::remove_file(&dst);
+                    let _ = util::remove_file_force(&dst);
                 }
             }
             match std::fs::rename(&src, &dst) {
                 Ok(()) => {}
                 Err(_) => {
                     util::copy_dir_all(&src, &dst)?;
-                    std::fs::remove_dir_all(&src).map_err(|e| format!("清理隔离备份失败: {e}"))?;
+                    util::remove_dir_all_force(&src)
+                        .map_err(|e| format!("清理隔离备份失败: {e}"))?;
                 }
             }
         }
     } else {
         if dst.is_dir() {
-            let _ = std::fs::remove_dir_all(&dst);
+            let _ = util::remove_dir_all_force(&dst);
         }
         match std::fs::rename(&src, &dst) {
             Ok(()) => {}
             Err(_) => {
                 std::fs::copy(&src, &dst).map_err(|e| format!("复制回原位置失败: {e}"))?;
-                std::fs::remove_file(&src).map_err(|e| format!("清理隔离备份失败: {e}"))?;
+                util::remove_file_force(&src).map_err(|e| format!("清理隔离备份失败: {e}"))?;
             }
         }
     }
@@ -229,5 +230,42 @@ pub fn purge(dir: &Path) -> Result<(), String> {
     if !d.starts_with(&(root.clone() + "\\")) {
         return Err("拒绝删除隔离区之外的目录".to_string());
     }
-    std::fs::remove_dir_all(dir).map_err(|e| format!("删除隔离备份失败: {e}"))
+    let label = |p: &Path, e: &std::io::Error| -> String {
+        let rel = p.strip_prefix(dir).unwrap_or(p).display().to_string();
+        if rel.is_empty() {
+            format!("{e}")
+        } else {
+            format!("{rel}（{e}）")
+        }
+    };
+    let first = match util::remove_tree(dir) {
+        Ok(()) => return Ok(()),
+        Err(f) => f,
+    };
+    log::write(&format!(
+        "隔离备份删除失败，尝试接管所有权: {} -> {}",
+        dir.display(),
+        label(&first.0, &first.1)
+    ));
+    // 旧版本隔离时把源位置的受限 ACL（例如 Program Files 下只有 Everyone:(RX)，属主 SYSTEM）
+    // 也带了进来，此时先接管所有权并授予完全控制，再删一次。
+    if let Err(e) = util::grant_full_control_tree(dir) {
+        log::write(&format!("接管所有权失败: {e}"));
+    }
+    match util::remove_tree(dir) {
+        Ok(()) => Ok(()),
+        Err(second) => {
+            let msg = label(&second.0, &second.1);
+            log::write(&format!(
+                "隔离备份二次删除失败: {} -> {msg}",
+                dir.display()
+            ));
+            Err(format!(
+                "无法删除 {}（{msg}）。若仍失败，请以管理员身份运行 DeepClean 后重试。",
+                dir.file_name()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_default()
+            ))
+        }
+    }
 }
