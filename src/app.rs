@@ -1,4 +1,4 @@
-//! 图形界面（egui / eframe 0.38）。
+﻿//! 图形界面（egui / eframe 0.38）。
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -4084,7 +4084,7 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
     vec![
         mk(
             LeftoverKind::Directory,
-            &format!(r"C:\Users\csyan\AppData\Local\{folder}\Cache"),
+            &format!(r"C:\Users\Demo\AppData\Local\{folder}\Cache"),
             "目录名精确匹配安装目录名称",
             96_468_992,
             Risk::Low,
@@ -4092,7 +4092,7 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
         ),
         mk(
             LeftoverKind::Directory,
-            &format!(r"C:\Users\csyan\AppData\Roaming\{folder}\Backups"),
+            &format!(r"C:\Users\Demo\AppData\Roaming\{folder}\Backups"),
             "目录名包含软件名称关键词，建议确认后再清理",
             21_233_664,
             Risk::Medium,
@@ -4100,7 +4100,7 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
         ),
         mk(
             LeftoverKind::File,
-            &format!(r"C:\Users\csyan\AppData\Local\Temp\{folder}_install.log"),
+            &format!(r"C:\Users\Demo\AppData\Local\Temp\{folder}_install.log"),
             "临时目录中的安装日志，名称精确匹配",
             184_320,
             Risk::Low,
@@ -4108,7 +4108,7 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
         ),
         mk(
             LeftoverKind::Shortcut,
-            &format!(r"C:\Users\csyan\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\{folder}.lnk"),
+            &format!(r"C:\Users\Demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\{folder}.lnk"),
             "开始菜单中指向已不存在目标的快捷方式",
             2_048,
             Risk::Low,
@@ -4172,7 +4172,7 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
         ),
         mk(
             LeftoverKind::File,
-            &format!(r"C:\Users\csyan\AppData\Local\CrashDumps\{folder}.exe.4821.dmp"),
+            &format!(r"C:\Users\Demo\AppData\Local\CrashDumps\{folder}.exe.4821.dmp"),
             "崩溃转储文件，可能包含其他程序的运行数据",
             13_631_488,
             Risk::High,
