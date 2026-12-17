@@ -239,10 +239,7 @@ impl App {
         let (tx, rx) = channel();
         let all_apps = apps::list();
         let quarantine = quarantine::list_entries();
-        let status = format!(
-            "已读取 {} 个已安装软件条目；在左侧选择软件开始卸载或扫描残留。",
-            all_apps.len()
-        );
+        let status = "在左侧选择软件开始卸载或扫描残留。".to_string();
         log::write(&format!(
             "界面启动：{} 个软件，{} 个隔离备份",
             all_apps.len(),
@@ -339,10 +336,7 @@ impl App {
             && !self.all_apps.iter().any(|a| a.id == *sel) {
                 self.selected_id = None;
             }
-        self.notice = Some(Notice::info(format!(
-            "列表已刷新：共读取到 {} 个已安装条目。",
-            self.all_apps.len()
-        )));
+        self.notice = Some(Notice::info("已刷新软件列表。"));
     }
 
     fn start_scan(&mut self, app: InstalledApp) {
@@ -812,10 +806,7 @@ impl App {
         self.show_quarantine = false;
         self.group_open = [true; 7];
         self.qa_scroll = 0.0;
-        self.status = format!(
-            "已读取 {} 个已安装软件条目；在左侧选择软件开始卸载或扫描残留。",
-            self.all_apps.len()
-        );
+        self.status = "在左侧选择软件开始卸载或扫描残留。".to_string();
     }
 
     fn qa_prepare(&mut self, stage: usize) {
@@ -841,10 +832,7 @@ impl App {
                 };
                 match stage {
                     2 => {
-                        self.notice = Some(Notice::info(format!(
-                            "列表已刷新：共读取到 {} 个已安装条目。",
-                            self.all_apps.len()
-                        )));
+                        self.notice = Some(Notice::info("已刷新软件列表。"));
                         self.items = qa_items(&app);
                         self.notes = qa_notes();
                         self.scanned = true;
@@ -1052,7 +1040,8 @@ impl App {
                                             ))
                                             .truncate()
                                             .selectable(false),
-                                        );
+                                        )
+                                        .on_hover_text(&job.label);
                                         ui.label(label_text(
                                             format!(
                                                 "已用时 {}",
@@ -1109,7 +1098,8 @@ impl App {
                                             ))
                                             .truncate()
                                             .selectable(false),
-                                        );
+                                        )
+                                        .on_hover_text(&self.status);
                                     }
                                 });
                             });
@@ -1288,7 +1278,7 @@ impl App {
                         left: 14,
                         right: 14,
                         top: 12,
-                        bottom: 4,
+                        bottom: 10,
                     })
                     .show(ui, |ui| {
                         // 标题行
@@ -2169,38 +2159,59 @@ impl App {
             .shadow(SHADOW_CARD)
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui::paint_glow(
-                        ui.painter(),
-                        ui.cursor().min + vec2(19.0, 19.0),
-                        32.0,
-                        CYAN,
-                        0.18,
-                    );
-                    paint_icon_tile(ui, Icon::Radar, 38.0, CYAN);
-                    ui.add_space(4.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 3.0;
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
-                            ui.label(bold(format!("发现 {total} 项残留"), 15.5, TEXT));
-                            badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
-                            badge_icon(
-                                ui,
-                                &format!("已选约 {}", util::format_size(checked_bytes)),
-                                ACCENT,
-                                Icon::Box,
-                            );
-                            badge(ui, &format!("总计 {}", util::format_size(all_bytes)), MUTED);
+                if show_header {
+                    ui.horizontal(|ui| {
+                        ui::paint_glow(
+                            ui.painter(),
+                            ui.cursor().min + vec2(19.0, 19.0),
+                            32.0,
+                            CYAN,
+                            0.18,
+                        );
+                        paint_icon_tile(ui, Icon::Radar, 38.0, CYAN);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                                ui.label(bold(format!("发现 {total} 项残留"), 15.5, TEXT));
+                                badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
+                                badge_icon(
+                                    ui,
+                                    &format!("已选约 {}", util::format_size(checked_bytes)),
+                                    ACCENT,
+                                    Icon::Box,
+                                );
+                                badge(ui, &format!("总计 {}", util::format_size(all_bytes)), MUTED);
+                            });
+                            ui.label(label_text(
+                                "默认勾选低风险精确匹配项；中高风险项请逐项确认后再勾选。",
+                                11.8,
+                                MUTED,
+                            ));
                         });
-                        ui.label(label_text(
-                            "默认勾选低风险精确匹配项；中高风险项请逐项确认后再勾选。",
-                            11.8,
-                            MUTED,
-                        ));
                     });
-                });
-                ui.add_space(10.0);
+                    ui.add_space(10.0);
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                        badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
+                        badge_icon(
+                            ui,
+                            &format!("已选约 {}", util::format_size(checked_bytes)),
+                            ACCENT,
+                            Icon::Box,
+                        );
+                        badge(ui, &format!("总计 {}", util::format_size(all_bytes)), MUTED);
+                    });
+                    ui.add_space(6.0);
+                    ui.label(label_text(
+                        "默认勾选低风险精确匹配项；中高风险项请逐项确认后再勾选。",
+                        11.8,
+                        MUTED,
+                    ));
+                    ui.add_space(8.0);
+                }
                 // 已选比例条
                 let ratio = if all_bytes > 0 {
                     checked_bytes as f32 / all_bytes as f32
@@ -2727,7 +2738,6 @@ impl App {
 
         let max_h = (screen.height() * 0.84).max(340.0);
         let count = self.items.len();
-        let checked_count = self.items.iter().filter(|i| i.checked).count();
         let mut close = false;
         let resp = egui::Window::new("scan_popup")
             .id(egui::Id::unique("deepclean_scan_popup"))
@@ -2745,9 +2755,10 @@ impl App {
                     .shadow(SHADOW_FLOAT),
             )
             .show(ctx, |ui| {
-                ui.set_min_width(760.0);
+                ui.set_width(760.0);
                 ui.set_max_width(760.0);
                 ui.style_mut().interaction.selectable_labels = false;
+                let content_top = ui.cursor().min.y;
                 ui.horizontal(|ui| {
                     paint_icon_tile(ui, Icon::Radar, 34.0, ACCENT);
                     ui.add_space(2.0);
@@ -2762,11 +2773,7 @@ impl App {
                             16.0,
                             TEXT,
                         ));
-                        ui.label(label_text(
-                            format!("{}  ·  已选 {checked_count} 项", app.name),
-                            11.2,
-                            MUTED,
-                        ));
+                        ui.label(label_text(app.name.clone(), 11.2, MUTED));
                     });
                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                         if ui::icon_button(ui, Icon::Close, 30.0, MUTED, TEXT)
@@ -2782,7 +2789,8 @@ impl App {
                     ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
                 ui.painter().rect_filled(line, 0.0, BORDER);
                 ui.add_space(10.0);
-                let scroll_h = (max_h - 130.0).max(200.0);
+                let used_h = ui.cursor().min.y - content_top;
+                let scroll_h = (max_h - used_h - 24.0).max(200.0);
                 egui::ScrollArea::vertical()
                     .auto_shrink([false, true])
                     .id_salt("scan_popup_scroll")
@@ -3217,9 +3225,16 @@ impl eframe::App for App {
         self.process_events();
         self.qa_tick(ui.ctx());
 
+        let win_rect = ui.max_rect();
         self.top_bar(ui);
         self.app_list_panel(ui);
         self.central_panel(ui);
+        // 底部边界线：与顶栏分隔线呼应，避免内容区在窗口底部“截断”而没有收口。
+        ui.painter().hline(
+            win_rect.x_range(),
+            win_rect.bottom() - 0.5,
+            Stroke::new(1.0, BORDER_STRONG),
+        );
 
         // 隔离区管理窗口
         let ctx = self.ctx.clone();
@@ -3558,8 +3573,9 @@ fn code_block(ui: &mut egui::Ui, width: Option<f32>, text: &str, color: Color32,
                         .color(color),
                 )
                 .wrap()
-                .selectable(false),
-            );
+                .selectable(true),
+            )
+            .on_hover_text(text);
         });
 }
 

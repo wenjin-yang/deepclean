@@ -141,8 +141,8 @@ pub fn setup_fonts(ctx: &egui::Context) {
         .iter()
         .map(|n| fonts_dir.join(n))
         .find(|p| p.is_file());
-    if let Some(path) = &regular {
-        if let Ok(bytes) = std::fs::read(path) {
+    if let Some(path) = &regular
+        && let Ok(bytes) = std::fs::read(path) {
             let data = egui::FontData::from_owned(bytes);
             fonts.font_data.insert("cjk".to_owned(), Arc::new(data));
             fonts
@@ -157,7 +157,6 @@ pub fn setup_fonts(ctx: &egui::Context) {
                 .push("cjk".to_owned());
             crate::log::write(&format!("已加载界面字体: {}", path.display()));
         }
-    }
 
     // 粗体字重：微软雅黑 Bold，单独作为 "bold" 字体族使用。
     let mut bold_family_fonts: Vec<String> = Vec::new();
@@ -599,7 +598,7 @@ pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: 
             line(&[(19.2, 6.0), (19.2, 18.0)]);
             let mid = arc(12.0, 12.0, 3.6, 0.0, 180.0, 16);
             let mut mv = vec![(4.8, 12.0)];
-            mv.extend(mid.into_iter().map(|(x, y)| (x, y)));
+            mv.extend(mid);
             mv.push((19.2, 12.0));
             line_vec(mv);
             let mut bot = vec![(4.8, 18.0)];
@@ -859,8 +858,8 @@ fn button_impl(
         0.0
     };
     let painter = ui.painter();
-    if enabled {
-        if let Some(glow) = pal.glow {
+    if enabled
+        && let Some(glow) = pal.glow {
             let strength = if pressed { 0.35 } else { 0.62 + 0.38 * hover_t };
             let g = alpha(glow, (glow.a() as f32 * strength) as u8);
             painter.add(
@@ -873,7 +872,6 @@ fn button_impl(
                 .as_shape(rect, radius),
             );
         }
-    }
     // 底边颜色与悬停混色。
     let (bg, border) = if !enabled {
         (bg, border)
@@ -1092,11 +1090,11 @@ pub fn check_box(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
     );
     if *checked {
         let fg = if enabled {
-            Color32::WHITE
+            BG_MAIN
         } else {
-            alpha(Color32::WHITE, 160)
+            alpha(BG_MAIN, 170)
         };
-        draw_icon(painter, box_rect.center(), 12.0, Icon::Check, fg, 2.2);
+        draw_icon(painter, box_rect.center(), 12.0, Icon::Check, fg, 2.4);
     }
     if let Some(g) = galley {
         let color = if !enabled {
