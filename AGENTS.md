@@ -1,0 +1,84 @@
+# AGENTS.md
+
+DeepClean — Windows 深度卸载与残留痕迹清理工具（Rust + egui/eframe，桌面 GUI）。
+本文件写给在本仓库中工作的 AI Agent / 贡献者，说明构建方式、代码结构与必须遵守的约定。
+
+## 构建与验证
+
+修改代码后**务必编译**，至少跑一次 `cargo check`，交付前跑完整的 release 构建：
+
+```powershell
+cargo check
+cargo build --release   # 产物 target\release\deepclean.exe（GUI 子系统，无控制台窗口）
+cargo test              # 现有单元测试（reg / scan 等纯逻辑）
+cargo run               # 调试运行（带控制台）
+```
+
+- 需要 Windows + Rust stable（edition 2024）。
+- 图标资源通过 `build.rs` 调用 `rc.exe` 嵌入 exe。修改 `assets/icons/` 后必须重新编译才会生效。
+- 若已有以管理员身份运行的旧 `deepclean.exe` 仍在运行，会锁住 `target\release\deepclean.exe` 导致链接失败；先结束进程，或把旧 exe 改名后重建。
+
+## 目录结构
+
+```text
+build.rs              编译时嵌入 assets/deepclean.rc 与图标
+assets/icons/         应用图标（deepclean.ico + deepclean_64/128/256.png/.rgba）
+src/main.rs           入口：日志、panic 钩子、命令行模式、UAC 提权、启动 GUI
+src/app.rs            egui 界面主逻辑（顶栏/状态栏、软件列表、详情页、扫描结果、对话框、QA 截图模式）
+src/ui.rs             调色板、字体、滚动条/控件样式、绘图辅助（图标绘制、按钮、徽章、卡片）
+src/icons.rs          从注册表 DisplayIcon / 安装目录 exe 提取软件图标并缓存为 egui 纹理
+src/apps.rs           Uninstall 注册表项枚举与 InstalledApp 构建
+src/model.rs          核心数据类型（InstalledApp、Leftover、风险等级等）
+src/reg.rs            注册表读写封装
+src/scan/             残留扫描（文件、快捷方式、注册表、服务、计划任务……只读）
+src/clean.rs          清理执行（隔离备份 / 永久删除 / 重启后删除）
+src/quarantine.rs     隔离区备份与还原、manifest.json
+src/uninstall.rs      卸载命令构建（UninstallString / QuietUninstallString / msiexec）
+src/util.rs           路径、大小、日期格式化等通用工具
+src/winutil.rs        Windows API 封装（UAC、消息框、路径等）
+src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
+```
+
+## 命令行模式
+
+- `DeepClean.exe --list [--all]`：列出已安装软件（`--all` 含系统组件/更新）
+- `DeepClean.exe --scan <关键词> [--json]`：只读扫描指定软件的残留
+- `DeepClean.exe --version` / `--help`
+- `--no-elevate`：跳过管理员权限提示
+- 非空参数时会自动附加到父控制台，便于脚本/调试使用。
+
+## 界面约定（重要）
+
+界面的整体基调是**朴素克制的中性深灰**，历史遗留的“AI 味”彩色装饰已被刻意移除以保持克制——新增 UI 时不要破坏：
+
+- 调色板集中在 `src/ui.rs` 顶部（`BG_MAIN`、`CARD`、`BORDER`、`TEXT`、`MUTED`、`ACCENT` 等），一律中性灰阶；不要引入高饱和色或渐变。
+- `paint_glow` / `paint_sheen` / `paint_top_highlight` / `paint_vgradient` / `paint_hgradient` 多为保留函数名但已中性化（纯色或无操作），不要恢复发光、渐变、高光效果。
+- 语义色只用于语义本身：`RED`（危险/错误/高风险）、`ORANGE`（警告/中风险）、`GREEN`（安全/成功/低风险）。其余一律走 `ACCENT` / 灰阶。
+- 对话框不使用彩色装饰条或彩色边框，仅使用中性描边，语义色保留在图标与警示文字上。
+- 卡片、行、列表项目统一用 `SHADOW_CARD` / 细描边 / 小圆角；不要给容器加多层嵌套卡片。
+- 滚动区域通过 `ScrollStyle`（浮动滚动条 + `floating_allocated_width = 16.0`）预留右侧槽位；不要把滚动条改回贴边重叠模式。
+- 布局需在常见窗口尺寸下一屏展示关键内容（欢迎页禁止出现纵向滚动）。
+- 软件图标在列表/详情中按 `34.0` / `64.0` 逻辑像素请求，`icons::IconCache::get` 会按 `pixels_per_point` 向上取整到物理像素再提取，保证高分屏清晰；修改时不要退回固定尺寸提取。
+
+### 应用图标资源
+
+- 图标设计为**深灰圆角方块 + 浅灰粗体 D + 底部进度条**（单色、克制）。
+- `assets/icons/` 内需同步维护：`deepclean.ico`（16/24/32/48/64/128/256）、`deepclean_{64,128,256}.png` 与对应 `.rgba`（`include_bytes!` 直接嵌入）。
+- 修改图标后重新 `cargo build --release`，并检查任务栏/窗口图标与欢迎页 Logo。
+
+### QA 截图模式
+
+在应用内留有隐藏的 QA 截图路径：设置环境变量 `DEEPCLEAN_QA_SHOT=<输出目录>` 后启动 `target\debug\deepclean.exe --no-elevate`，程序会依次切换界面阶段并保存 BMP 截图（欢迎页、详情、扫描中段、各类对话框、隔离区、清理报告等），用于人工/自动核对界面。该分支改动时保持 `self.qa` 逻辑可用；截图目录使用系统临时目录，不要写死路径。
+
+## 代码约定
+
+- 界面文案、注释使用简体中文；代码标识符使用英文。
+- 不引入新依赖前先确认确有必要；`windows-sys` 已启用 `Win32_Foundation`、`Win32_UI_Shell`、`Win32_UI_WindowsAndMessaging`、`Win32_Graphics_Gdi`、`Win32_Storage_FileSystem`、`Win32_System_Threading`、`Win32_System_Console` 等 feature，新增 API 时在 `Cargo.toml` 对应追加 feature。
+- 临时文件遵循“运行时解析系统临时目录（`std::env::temp_dir()`）+ 项目子目录 + 用后清理”，禁止硬编码 `/tmp` 或 `C:\Temp`。
+- 安全约束：扫描必须保持只读；清理必须默认走隔离备份，永久删除必须经二次确认（确认勾选框）；系统关键路径与注册表容器必须保持受保护，不得放宽。
+- 提交前确认 `git status` 干净、`cargo build --release` 通过，提交信息使用 `<type>(scope): summary`（如 `fix(ui): reserve scrollbar gutter`），改完后推送到 `origin main`。
+
+## Git
+
+- 远端：`https://github.com/wenjin-yang/deepclean`（私有仓库），主分支 `main`。
+- 提交信息规范：`feat:`、`fix:`、`docs:`、`refactor:`、`chore:` 等前缀。
