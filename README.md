@@ -139,3 +139,12 @@ src/
   <img src="assets/sponsor/alipay.png" alt="支付宝赞赏码" width="210">
   <img src="assets/sponsor/wechat.png" alt="微信赞赏码" width="210">
 </p>
+
+## 许可证
+
+本项目基于 [PolyForm Noncommercial License 1.0.0](LICENSE) 开源：
+
+- 允许个人使用、学习、修改及非商业场景下的任何用途；
+- 禁止商业用途（包括在公司内部用于经营业务）；
+
+如需商业授权，请联系作者。
