@@ -40,13 +40,11 @@ use crate::{apps, quarantine, util, winutil};
 
 pub fn run() -> Result<(), String> {
     let mut size = [1340.0_f32, 860.0];
-    if let Ok(s) = std::env::var("DEEPCLEAN_QA_SIZE") {
-        if let Some((w, h)) = s.split_once('x') {
-            if let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>()) {
+    if let Ok(s) = std::env::var("DEEPCLEAN_QA_SIZE")
+        && let Some((w, h)) = s.split_once('x')
+            && let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>()) {
                 size = [w.max(1040.0), h.max(680.0)];
             }
-        }
-    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("DeepClean - 深度卸载与残留清理")
@@ -183,6 +181,8 @@ struct App {
     items: Vec<Leftover>,
     notes: Vec<String>,
     scanned: bool,
+    /// 扫描结束后自动弹出「残留扫描结果」窗口。
+    scan_popup: bool,
     /// 残留分组展开状态，下标为 `LeftoverKind::group_order()`。
     group_open: [bool; 7],
 
@@ -226,6 +226,7 @@ const QA_SCENES: &[QaScene] = &[
     QaScene { name: "04_dialog_uninstall_force", kind: 4, scroll: 0.0 },
     QaScene { name: "05_quarantine", kind: 5, scroll: 0.0 },
     QaScene { name: "06_clean_report", kind: 6, scroll: 330.0 },
+    QaScene { name: "08_scan_popup", kind: 8, scroll: 0.0 },
     QaScene { name: "07_dialog_restore", kind: 7, scroll: 0.0 },
 ];
 
@@ -265,6 +266,7 @@ impl App {
             items: Vec::new(),
             notes: Vec::new(),
             scanned: false,
+            scan_popup: false,
             group_open: [true; 7],
             job: None,
             dialog: None,
@@ -320,11 +322,10 @@ impl App {
 
     fn refresh_apps(&mut self) {
         self.all_apps = apps::list();
-        if let Some(cur) = &self.current_app {
-            if let Some(fresh) = self.all_apps.iter().find(|a| a.id == cur.id) {
+        if let Some(cur) = &self.current_app
+            && let Some(fresh) = self.all_apps.iter().find(|a| a.id == cur.id) {
                 self.current_app = Some(fresh.clone());
             }
-        }
     }
 
     fn refresh_quarantine(&mut self) {
@@ -334,11 +335,10 @@ impl App {
     fn on_refresh_clicked(&mut self) {
         self.refresh_apps();
         self.refresh_quarantine();
-        if let Some(sel) = &self.selected_id {
-            if !self.all_apps.iter().any(|a| a.id == *sel) {
+        if let Some(sel) = &self.selected_id
+            && !self.all_apps.iter().any(|a| a.id == *sel) {
                 self.selected_id = None;
             }
-        }
         self.notice = Some(Notice::info(format!(
             "列表已刷新：共读取到 {} 个已安装条目。",
             self.all_apps.len()
@@ -346,7 +346,7 @@ impl App {
     }
 
     fn start_scan(&mut self, app: InstalledApp) {
-        self.scanned = false;
+        self.scanned = false; self.scan_popup = false;
         self.items.clear();
         self.notes.clear();
         self.scan_app_id = Some(app.id.clone());
@@ -381,7 +381,7 @@ impl App {
         };
         self.items.clear();
         self.notes.clear();
-        self.scanned = false;
+        self.scanned = false; self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
         let label = if force {
@@ -509,6 +509,7 @@ impl App {
                     self.items = res.items;
                     self.notes = res.notes;
                     self.scanned = true;
+                    self.scan_popup = true;
                     self.scan_app_id = Some(app_id);
                     self.status = format!(
                         "扫描完成：发现 {total} 项残留，默认勾选 {checked} 项（约 {}）{}",
@@ -560,7 +561,7 @@ impl App {
                                 }
                             } else {
                                 self.scan_app_id = None;
-                                self.scanned = false;
+                                self.scanned = false; self.scan_popup = false;
                                 self.items.clear();
                                 self.notes.clear();
                             }
@@ -680,7 +681,7 @@ impl App {
         self.current_app = Some(app);
         self.items.clear();
         self.notes.clear();
-        self.scanned = false;
+        self.scanned = false; self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
     }
@@ -802,7 +803,7 @@ impl App {
         self.current_app = None;
         self.items.clear();
         self.notes.clear();
-        self.scanned = false;
+        self.scanned = false; self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
         self.notice = None;
@@ -828,8 +829,8 @@ impl App {
                     self.select_app(app);
                 }
             }
-            2 | 3 | 4 | 6 | 7 => {
-                if stage == 2 {
+            2 | 3 | 4 | 6 | 7 | 8 => {
+                if stage == 2 || stage == 8 {
                     self.qa_reset();
                     if let Some(app) = self.qa_pick_app() {
                         self.select_app(app);
@@ -894,6 +895,15 @@ impl App {
                         self.dialog = Some(Dialog::Restore {
                             entry: qa_quarantine_entries()[0].clone(),
                         });
+                    }
+                    8 => {
+                        self.notice = None;
+                        self.items = qa_items(&app);
+                        self.notes = qa_notes();
+                        self.scanned = true;
+                        self.scan_app_id = Some(app.id.clone());
+                        self.last_report = Some((app.id.clone(), qa_report()));
+                        self.scan_popup = true;
                     }
                     _ => {}
                 }
@@ -1406,7 +1416,7 @@ impl App {
             self.current_app = None;
             self.items.clear();
             self.notes.clear();
-            self.scanned = false;
+            self.scanned = false; self.scan_popup = false;
             self.scan_app_id = None;
             self.last_report = None;
         } else if let Some(idx) = clicked {
@@ -1985,18 +1995,20 @@ impl App {
         ui.add_space(14.0);
 
         // ----- 残留扫描 -----
-        self.scan_section_ui(ui, app);
+        self.scan_section_ui(ui, app, true);
     }
 
-    fn scan_section_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp) {
-        section_header(
-            ui,
-            Icon::Radar,
-            CYAN,
-            "残留扫描",
-            Some("只读扫描 · 不会修改任何内容"),
-        );
-        ui.add_space(10.0);
+    fn scan_section_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp, show_header: bool) {
+        if show_header {
+            section_header(
+                ui,
+                Icon::Radar,
+                CYAN,
+                "残留扫描",
+                Some("只读扫描 · 不会修改任何内容"),
+            );
+            ui.add_space(10.0);
+        }
 
         // 后台任务进行中的提示
         if let Some(job) = &self.job {
@@ -2694,6 +2706,111 @@ impl App {
     }
 
     // -----------------------------------------------------------------------
+    // 残留扫描结果弹窗
+    // -----------------------------------------------------------------------
+
+    /// 扫描结束后自动弹出的结果窗口：不再需要用户向下滚动到页面底部查看残留。
+    fn scan_popup_ui(&mut self, ctx: &egui::Context) {
+        if !self.scan_popup {
+            return;
+        }
+        let Some(app) = self.current_app.clone() else {
+            self.scan_popup = false;
+            return;
+        };
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.scan_popup = false;
+            return;
+        }
+
+        // 半透明遮罩，拦截对底层界面的点击
+        let screen = ctx.content_rect();
+        egui::Area::new(egui::Id::unique("deepclean_scan_popup_backdrop"))
+            .order(egui::Order::Foreground)
+            .fixed_pos(screen.min)
+            .show(ctx, |ui| {
+                ui.allocate_rect(screen, Sense::click());
+                ui.painter().rect_filled(
+                    screen,
+                    0.0,
+                    Color32::from_rgba_unmultiplied(0, 0, 0, 150),
+                );
+            });
+
+        let max_h = (screen.height() * 0.84).max(340.0);
+        let count = self.items.len();
+        let checked_count = self.items.iter().filter(|i| i.checked).count();
+        let mut close = false;
+        let resp = egui::Window::new("scan_popup")
+            .id(egui::Id::unique("deepclean_scan_popup"))
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .order(egui::Order::Foreground)
+            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+            .frame(
+                egui::Frame::NONE
+                    .fill(Color32::from_rgb(26, 26, 27))
+                    .stroke(Stroke::new(1.0, BORDER_STRONG))
+                    .corner_radius(16.0)
+                    .inner_margin(Margin::same(18))
+                    .shadow(SHADOW_FLOAT),
+            )
+            .show(ctx, |ui| {
+                ui.set_min_width(760.0);
+                ui.set_max_width(760.0);
+                ui.style_mut().interaction.selectable_labels = false;
+                ui.horizontal(|ui| {
+                    paint_icon_tile(ui, Icon::Radar, 34.0, ACCENT);
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.label(bold(
+                            if count == 0 {
+                                "残留扫描结果 · 未发现残留".to_string()
+                            } else {
+                                format!("残留扫描结果 · 发现 {count} 项")
+                            },
+                            16.0,
+                            TEXT,
+                        ));
+                        ui.label(label_text(
+                            format!("{}  ·  已选 {checked_count} 项", app.name),
+                            11.2,
+                            MUTED,
+                        ));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui::icon_button(ui, Icon::Close, 30.0, MUTED, TEXT)
+                            .on_hover_text("关闭（Esc）")
+                            .clicked()
+                        {
+                            close = true;
+                        }
+                    });
+                });
+                ui.add_space(10.0);
+                let (line, _) =
+                    ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                ui.painter().rect_filled(line, 0.0, BORDER);
+                ui.add_space(10.0);
+                let scroll_h = (max_h - 130.0).max(200.0);
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, true])
+                    .id_salt("scan_popup_scroll")
+                    .max_height(scroll_h)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        self.scan_section_ui(ui, &app, false);
+                    });
+            });
+        let _ = resp;
+        if close || self.dialog.is_some() {
+            self.scan_popup = false;
+        }
+    }
+
+    // -----------------------------------------------------------------------
     // 确认对话框
     // -----------------------------------------------------------------------
 
@@ -3194,6 +3311,9 @@ impl eframe::App for App {
             }
         }
 
+        // 残留扫描结果弹窗（扫描结束后自动出现）
+        self.scan_popup_ui(&ctx);
+
         // 确认对话框
         self.dialogs_ui(&ctx);
 
@@ -3336,7 +3456,7 @@ fn app_row(
     p.galley(pos2(text_left, y0), name_galley, name_color);
     p.galley(pos2(text_left, y0 + name_h + 3.0), sub_galley, if selected { TEXT_SOFT } else { MUTED });
 
-    let mut tip = format!("{}", app.name);
+    let mut tip = app.name.to_string();
     if flagged {
         let mut flags = Vec::new();
         if app.system_component {
