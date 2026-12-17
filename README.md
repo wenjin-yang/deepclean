@@ -130,3 +130,12 @@ src/
 ├─ winutil.rs       Windows API 封装（UAC、消息框、重启后删除等）
 └─ log.rs           日志
 ```
+
+## 赞赏
+
+如果 DeepClean 帮到了你，欢迎请作者喝杯咖啡。金额随意，感谢支持。
+
+<p align="center">
+  <img src="assets/sponsor/alipay.png" alt="支付宝赞赏码" width="210">
+  <img src="assets/sponsor/wechat.png" alt="微信赞赏码" width="210">
+</p>
