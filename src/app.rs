@@ -3467,8 +3467,9 @@ fn info_code_row(
     let mut clicked = false;
     let full_w = ui.available_width();
     let label_w = 76.0;
+    let gap = 10.0;
     ui.horizontal_top(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().item_spacing.x = gap;
         ui.allocate_ui_with_layout(
             vec2(label_w, 32.0),
             Layout::left_to_right(Align::Center),
@@ -3477,7 +3478,7 @@ fn info_code_row(
             },
         );
         ui.vertical(|ui| {
-            ui.set_width((full_w - label_w).max(60.0));
+            ui.set_width((full_w - label_w - gap).max(60.0));
             match value {
                 None => {
                     ui.add_space(6.0);

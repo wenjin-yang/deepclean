@@ -244,7 +244,8 @@ pub fn setup_style(ctx: &egui::Context) {
         let mut scroll = egui::style::ScrollStyle::floating();
         scroll.bar_width = 8.0;
         scroll.floating_width = 4.0;
-        scroll.floating_allocated_width = 4.0;
+        // 预留滚动条槽：内容不贴近滚动条，滚动条也不贴卡片边缘。
+        scroll.floating_allocated_width = 16.0;
         scroll.bar_inner_margin = 2.0;
         scroll.dormant_handle_opacity = 0.0;
         scroll.active_handle_opacity = 0.28;
