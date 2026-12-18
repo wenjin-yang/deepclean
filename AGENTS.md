@@ -65,7 +65,7 @@ src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
 
 ### 应用图标资源
 
-- 图标设计为**深灰圆角方块 + 浅灰粗体 D + 底部进度条**（单色、克制）。
+- 图标设计为**深灰圆角方块（细描边 + 竖向微渐变）+ 碎纸机图形**：浅灰纸张（带两道淡色文字线）送入浅灰机身，下方是几条长短不一、带切段细缝的强调蓝碎纸条（风格参照 Argus 图标的深灰圆角方块 + 单色点缀）。
 - `assets/icons/` 内需同步维护：`deepclean.ico`（16/24/32/48/64/128/256）、`deepclean_{64,128,256}.png` 与对应 `.rgba`（`include_bytes!` 直接嵌入）。
 - 修改图标后重新 `cargo build --release`，并检查任务栏/窗口图标与欢迎页 Logo。
 
