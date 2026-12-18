@@ -269,3 +269,92 @@ pub fn purge(dir: &Path) -> Result<(), String> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::RestoreReport;
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "deepclean-qtest-{}-{}-{}",
+            tag,
+            std::process::id(),
+            util::timestamp_string()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn file_item(original: &str, stored: &str) -> ManifestItem {
+        ManifestItem {
+            kind: "file".to_string(),
+            original: original.to_string(),
+            stored: Some(stored.to_string()),
+            size: 5,
+            note: String::new(),
+            reg_value: None,
+            task_file: None,
+            service_image: None,
+        }
+    }
+
+    #[test]
+    fn manifest_roundtrip() {
+        let dir = scratch("manifest");
+        let m = Manifest {
+            version: 1,
+            created_at: "2026-01-01 00:00:00".into(),
+            app_name: "Demo".into(),
+            app_id: "HKLM|x".into(),
+            items: vec![file_item(r"C:\x\y.txt", "files/0001_y.txt")],
+        };
+        save_manifest(&dir, &m).unwrap();
+        let loaded = load_manifest(&dir).expect("manifest should load");
+        assert_eq!(loaded.app_name, "Demo");
+        assert_eq!(loaded.items.len(), 1);
+        assert_eq!(loaded.items[0].original, r"C:\x\y.txt");
+        assert!(load_manifest(&dir.join("missing")).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn restore_puts_file_back_and_removes_entry() {
+        let root = scratch("restore");
+        let qdir = root.join("q");
+        let files = qdir.join("files");
+        std::fs::create_dir_all(&files).unwrap();
+        std::fs::write(files.join("0001_demo.txt"), b"hello").unwrap();
+        let original = root.join("target").join("demo.txt");
+        let m = Manifest {
+            version: 1,
+            created_at: String::new(),
+            app_name: "Demo".into(),
+            app_id: "id".into(),
+            items: vec![file_item(&original.display().to_string(), "files/0001_demo.txt")],
+        };
+        save_manifest(&qdir, &m).unwrap();
+        let rep: RestoreReport = restore(&qdir);
+        assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+        assert_eq!(rep.restored, 1);
+        assert_eq!(std::fs::read(&original).unwrap(), b"hello");
+        assert!(!qdir.exists(), "全部还原成功后应移除隔离条目");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn restore_without_manifest_reports_failure() {
+        let dir = scratch("nomani");
+        let rep = restore(&dir);
+        assert_eq!(rep.restored, 0);
+        assert_eq!(rep.failed.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn purge_refuses_outside_quarantine() {
+        let dir = scratch("purge");
+        assert!(purge(&dir).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

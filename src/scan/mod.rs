@@ -293,7 +293,7 @@ fn dedupe(items: &mut Vec<Leftover>) {
 mod tests {
     use super::*;
 
-    fn sample_app() -> InstalledApp {
+    pub(super) fn sample_app() -> InstalledApp {
         InstalledApp {
             id: "HKLM|root|Google Chrome".into(),
             name: "Google Chrome".into(),
@@ -335,5 +335,65 @@ mod tests {
         assert!(contains_token("run chrome.exe now", "chrome.exe"));
         assert!(!contains_token("run mychrome.exe now", "chrome.exe"));
         assert!(!contains_token("run vscode.exe", "code.exe"));
+    }
+}
+
+#[cfg(test)]
+mod more_tests {
+    use super::tests::sample_app;
+    use super::*;
+    use crate::model::LeftoverKind;
+
+    #[test]
+    fn generic_install_folder_not_used_as_name() {
+        let mut app = sample_app();
+        app.install_location = r"C:\Program Files\Vendor\Application".into();
+        let m = Matcher::new(&app);
+        assert!(!m.names.iter().any(|n| n == "application" || n == "app"));
+        assert!(m.strong_exact("Google Chrome"));
+    }
+
+    #[test]
+    fn empty_publisher_never_matches() {
+        let mut app = sample_app();
+        app.publisher = String::new();
+        let m = Matcher::new(&app);
+        assert!(!m.publisher_match("Google LLC"));
+        assert!(!m.publisher_match("Google"));
+    }
+
+    #[test]
+    fn dedupe_merges_same_target() {
+        let mut items = vec![
+            Leftover {
+                kind: LeftoverKind::RegistryKey,
+                target: CleanTarget::RegistryKey {
+                    hive: "HKLM".into(),
+                    path: "SOFTWARE\\X".into(),
+                },
+                display: "HKLM\\SOFTWARE\\X".into(),
+                note: "a".into(),
+                size: 0,
+                risk: Risk::Medium,
+                checked: false,
+            },
+            Leftover {
+                kind: LeftoverKind::RegistryKey,
+                target: CleanTarget::RegistryKey {
+                    hive: "HKLM".into(),
+                    path: "SOFTWARE\\X".into(),
+                },
+                display: "HKLM\\SOFTWARE\\X".into(),
+                note: "b".into(),
+                size: 0,
+                risk: Risk::Low,
+                checked: true,
+            },
+        ];
+        dedupe(&mut items);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].risk, Risk::Low);
+        assert!(items[0].checked);
+        assert_eq!(items[0].note, "a；b");
     }
 }

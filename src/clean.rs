@@ -466,3 +466,110 @@ fn schedule_delete_tree(dir: &Path) -> usize {
     }
     count
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> InstalledApp {
+        InstalledApp {
+            id: "HKLM|DeepCleanTest".into(),
+            name: "DeepCleanTest".into(),
+            version: "1.0".into(),
+            publisher: "DeepCleanTest".into(),
+            install_location: String::new(),
+            uninstall_string: String::new(),
+            quiet_uninstall_string: String::new(),
+            display_icon: String::new(),
+            install_date: String::new(),
+            estimated_size_kb: 0,
+            system_component: false,
+            is_update: false,
+            is_msi: false,
+            product_code: None,
+            reg_hive: "HKLM".into(),
+            reg_path: String::new(),
+            key_name: "DeepCleanTest".into(),
+        }
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "deepclean-clean-test-{}-{}-{}",
+            tag,
+            std::process::id(),
+            util::timestamp_string()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn file_item(path: &Path, checked: bool) -> Leftover {
+        Leftover {
+            kind: LeftoverKind::File,
+            target: CleanTarget::Path(path.to_path_buf()),
+            display: path.display().to_string(),
+            note: String::new(),
+            size: 5,
+            risk: Risk::Low,
+            checked,
+        }
+    }
+
+    #[test]
+    fn quarantine_clean_moves_file_and_roundtrips() {
+        let root = scratch("q");
+        let f = root.join("residue.txt");
+        std::fs::write(&f, b"12345").unwrap();
+        let rep = clean(&test_app(), &[file_item(&f, true)], CleanMode::Quarantine);
+        assert!(rep.failed.is_empty(), "failed: {:?}", rep.failed);
+        assert_eq!(rep.removed, 1);
+        assert!(!f.exists(), "清理后原文件应消失");
+        let qdir = rep.quarantine_dir.expect("应生成隔离目录");
+        let m = quarantine::load_manifest(&qdir).expect("清单应可读取");
+        assert_eq!(m.app_name, "DeepCleanTest");
+        assert_eq!(m.items[0].original, f.display().to_string());
+        // 还原验证：内容与路径都应恢复
+        let rr = quarantine::restore(&qdir);
+        assert!(rr.failed.is_empty(), "restore failed: {:?}", rr.failed);
+        assert_eq!(std::fs::read(&f).unwrap(), b"12345");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn protected_path_is_rejected_and_unchecked_ignored() {
+        let protected = Leftover {
+            kind: LeftoverKind::File,
+            target: CleanTarget::Path(PathBuf::from(r"C:\Windows\System32\kernel32.dll")),
+            display: "kernel32.dll".into(),
+            note: String::new(),
+            size: 0,
+            risk: Risk::Low,
+            checked: true,
+        };
+        let rep = clean(&test_app(), &[protected], CleanMode::Permanent);
+        assert_eq!(rep.removed, 0);
+        assert_eq!(rep.failed.len(), 1);
+        assert!(rep.failed[0].1.contains("受保护"), "unexpected: {:?}", rep.failed);
+
+        let root = scratch("unchecked");
+        let f = root.join("keep.txt");
+        std::fs::write(&f, b"keep").unwrap();
+        let rep = clean(&test_app(), &[file_item(&f, false)], CleanMode::Permanent);
+        assert_eq!(rep.removed, 0);
+        assert!(rep.failed.is_empty());
+        assert!(f.exists(), "未勾选项不应被删除");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn missing_target_is_skipped_not_failed() {
+        let root = scratch("missing");
+        let ghost = root.join("ghost.txt");
+        let rep = clean(&test_app(), &[file_item(&ghost, true)], CleanMode::Quarantine);
+        assert_eq!(rep.removed, 0);
+        assert!(rep.failed.is_empty(), "不存在的目标应跳过而非失败: {:?}", rep.failed);
+        assert!(rep.quarantine_dir.is_none());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

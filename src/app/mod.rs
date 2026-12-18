@@ -234,6 +234,8 @@ struct App {
     update_dialog: bool,
     /// 启动后的静默检查是否已发起。
     update_auto_checked: bool,
+    /// 本次扫描是否为清理后的复查（用于提示复查结果）。
+    verify_after_clean: bool,
 }
 
 struct QaRun {
@@ -343,6 +345,7 @@ impl App {
             update: UpdateState::Idle,
             update_dialog: false,
             update_auto_checked: false,
+            verify_after_clean: false,
         }
     }
 
@@ -631,6 +634,24 @@ impl App {
                             String::new()
                         }
                     );
+                    // 清理后的复查自检：把复查结论追加到状态与提示上。
+                    if self.verify_after_clean {
+                        self.verify_after_clean = false;
+                        let verdict = if total == 0 {
+                            "复查：未发现残留。".to_string()
+                        } else {
+                            format!(
+                                "复查：仍有 {total} 项残留（默认勾选 {checked} 项），可能是待重启删除项或无法清理项。"
+                            )
+                        };
+                        log::write(&verdict);
+                        self.status = verdict.clone();
+                        self.notice = Some(if total == 0 {
+                            Notice::info(verdict)
+                        } else {
+                            Notice::error(verdict)
+                        });
+                    }
                 }
                 BgEvent::UninstallDone(res) => {
                     self.job = None;
@@ -717,6 +738,7 @@ impl App {
                                 .map(|a| a.id == app.id)
                                 .unwrap_or(false)
                             {
+                                self.verify_after_clean = true;
                                 self.start_scan(app);
                             }
                         }
