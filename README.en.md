@@ -25,6 +25,7 @@ It does not merely run a product's own uninstaller — after uninstalling it sca
 - **Quarantine management**: lists each backup with product name, item count, size, timestamp and restorability; supports per-backup restore, permanent deletion of the backup, and opening the folder.
 - **UAC elevation**: if not running as administrator, offers to restart elevated (`--no-elevate` skips this).
 - **Logging**: writes to `%LOCALAPPDATA%\DeepClean\logs\deepclean.log`; the top bar has a one-click open button.
+- **Built-in auto-update**: silently checks GitHub Releases on startup, and the top bar has a manual "Check for updates" button; a new version can be downloaded and applied with an automatic restart.
 
 ## Build
 
@@ -130,7 +131,8 @@ src/
 ├─ model.rs         Data structures
 ├─ util.rs          Path helpers, protection checks, formatting
 ├─ winutil.rs       Windows API wrappers (UAC, message boxes, delete-on-reboot, etc.)
-└─ log.rs           Logging
+├─ log.rs           Logging
+└─ update.rs        Built-in auto-update (check / download / self-replace & restart)
 ```
 
 ## Sponsor
