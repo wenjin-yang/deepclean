@@ -342,11 +342,6 @@ pub fn remove_path_force(p: &Path) -> std::io::Result<()> {
     }
 }
 
-/// 递归取消只读属性。
-pub fn make_writable_tree(dir: &Path) {
-    clear_readonly(dir);
-}
-
 /// 逐项递归删除目录树，返回第一个失败项（含路径）。比 std::fs::remove_dir_all 更容易定位问题。
 pub fn remove_tree(dir: &Path) -> Result<(), (PathBuf, std::io::Error)> {
     let mut entries: Vec<PathBuf> = Vec::new();

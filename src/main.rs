@@ -10,6 +10,7 @@ mod model;
 mod quarantine;
 mod reg;
 mod scan;
+mod sha256;
 mod ui;
 mod uninstall;
 mod update;

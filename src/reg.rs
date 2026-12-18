@@ -230,35 +230,6 @@ fn delete_tree_fallback(parent: &RegKey, name: &str) -> Result<(), String> {
         .map_err(|e| format!("删除键失败: {e}"))
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn delete_tree_removes_key_and_subkeys() {
-        let root = format!(
-            "SOFTWARE\\DeepCleanTest_{}_{}",
-            std::process::id(),
-            util::timestamp_string()
-        );
-        let path = format!("{root}\\sub\\leaf");
-        create_key_path("HKCU", &path).expect("create test key");
-        assert!(key_exists("HKCU", &path));
-        delete_tree("HKCU", &root).expect("delete_tree 应一次成功，不报 os error 2");
-        assert!(!key_exists("HKCU", &root));
-    }
-
-    #[test]
-    fn delete_tree_missing_key_is_ok() {
-        let root = format!(
-            "SOFTWARE\\DeepCleanNoSuchKey_{}_{}",
-            std::process::id(),
-            util::timestamp_string()
-        );
-        assert!(!key_exists("HKCU", &root));
-        assert!(delete_tree("HKCU", &root).is_ok());
-    }
-}
 
 pub fn delete_value(hive_name: &str, path: &str, name: &str) -> Result<(), String> {
     let base = hive(hive_name).ok_or_else(|| "未知的注册表根键".to_string())?;
@@ -353,4 +324,34 @@ pub fn import_file(file: &Path) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn delete_tree_removes_key_and_subkeys() {
+        let root = format!(
+            "SOFTWARE\\DeepCleanTest_{}_{}",
+            std::process::id(),
+            util::timestamp_string()
+        );
+        let path = format!("{root}\\sub\\leaf");
+        create_key_path("HKCU", &path).expect("create test key");
+        assert!(key_exists("HKCU", &path));
+        delete_tree("HKCU", &root).expect("delete_tree 应一次成功，不报 os error 2");
+        assert!(!key_exists("HKCU", &root));
+    }
+
+    #[test]
+    fn delete_tree_missing_key_is_ok() {
+        let root = format!(
+            "SOFTWARE\\DeepCleanNoSuchKey_{}_{}",
+            std::process::id(),
+            util::timestamp_string()
+        );
+        assert!(!key_exists("HKCU", &root));
+        assert!(delete_tree("HKCU", &root).is_ok());
+    }
 }

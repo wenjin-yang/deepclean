@@ -9,7 +9,7 @@ use eframe::egui;
 use egui::epaint::Shadow;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Color32, CursorIcon, FontFamily, FontId, Frame, Layout, Margin, Painter, Pos2, Rect,
+    Align, Color32, CursorIcon, FontFamily, FontId, Layout, Margin, Painter, Pos2, Rect,
     Response, RichText, Sense, Stroke, StrokeKind, TextureHandle, Ui, UiBuilder, pos2, vec2,
 };
 
@@ -33,8 +33,6 @@ pub const BG_SIDEBAR_BOTTOM: Color32 = BG_SIDEBAR;
 pub const BG_TOP: Color32 = Color32::from_rgba_unmultiplied_const(22, 22, 28, 140);
 /// 顶栏背景（平面）。
 pub const BG_TOP_HI: Color32 = BG_TOP;
-pub const BG_STATUS: Color32 = BG_TOP;
-pub const BG_STATUS_HI: Color32 = BG_STATUS;
 /// 卡片：白色细蒙版，叠在毛玻璃底色上。
 pub const CARD: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 20);
 pub const CARD_ALT: Color32 = Color32::from_rgba_unmultiplied_const(255, 255, 255, 11);
@@ -339,17 +337,6 @@ pub fn app_icon() -> egui::IconData {
     }
 }
 
-pub fn show_logo(ui: &mut Ui, tex: &TextureHandle, size: f32) -> Response {
-    let (rect, resp) = ui.allocate_exact_size(vec2(size, size), Sense::hover());
-    ui.painter().image(
-        tex.id(),
-        rect,
-        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
-        Color32::WHITE,
-    );
-    resp
-}
-
 // ---------------------------------------------------------------------------
 // 矢量图标
 // ---------------------------------------------------------------------------
@@ -379,15 +366,12 @@ pub enum Icon {
     Calendar,
     Building,
     Tag,
-    Terminal,
     Database,
     Sliders,
     ExternalLink,
     Gear,
     Clock,
-    Lock,
     Apps,
-    ArrowUpRight,
     Download,
 }
 
@@ -617,11 +601,6 @@ pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: 
             ]);
             circle(16.5, 7.5, 1.2, true);
         }
-        Icon::Terminal => {
-            stroke_rect(3.4, 4.4, 20.6, 19.6, 2.4);
-            line(&[(7.2, 9.2), (10.4, 12.0), (7.2, 14.8)]);
-            line(&[(12.6, 15.0), (16.6, 15.0)]);
-        }
         Icon::Database => {
             let top = arc(12.0, 6.0, 7.2, 0.0, 360.0, 32);
             line_vec(top);
@@ -671,23 +650,11 @@ pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: 
             circle(12.0, 12.0, 8.5, false);
             line(&[(12.0, 7.2), (12.0, 12.0), (15.6, 14.0)]);
         }
-        Icon::Lock => {
-            stroke_rect(5.0, 10.4, 19.0, 20.6, 2.4);
-            line_vec(arc(12.0, 10.4, 4.2, 180.0, 360.0, 16));
-            line(&[(7.8, 10.4), (7.8, 9.0)]);
-            line(&[(16.2, 10.4), (16.2, 9.0)]);
-            circle(12.0, 15.0, 1.25, true);
-            line(&[(12.0, 15.4), (12.0, 17.5)]);
-        }
         Icon::Apps => {
             stroke_rect(3.6, 3.6, 10.6, 10.6, 2.2);
             stroke_rect(13.4, 3.6, 20.6, 10.6, 2.2);
             stroke_rect(3.6, 13.4, 10.6, 20.6, 2.2);
             stroke_rect(13.4, 13.4, 20.6, 20.6, 2.2);
-        }
-        Icon::ArrowUpRight => {
-            line(&[(6.8, 17.2), (17.2, 6.8)]);
-            line(&[(8.8, 6.8), (17.2, 6.8), (17.2, 15.2)]);
         }
         Icon::Download => {
             line(&[(12.0, 3.8), (12.0, 14.8)]);
@@ -848,6 +815,7 @@ pub fn small_action_button(
     button_impl(ui, icon, text, kind, enabled, 28.0, 12.5, 10.0)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn button_impl(
     ui: &mut Ui,
     icon: Option<Icon>,
@@ -1036,7 +1004,7 @@ fn badge_impl(ui: &mut Ui, text: &str, color: Color32, icon: Option<Icon>) -> Re
         .layout_no_wrap(text.to_owned(), bold_font(11.0), color);
     let icon_size = if icon.is_some() { 11.0 } else { 0.0 };
     let gap = if icon.is_some() { 4.0 } else { 0.0 };
-    let pad_x = if icon.is_some() { 7.0 } else { 7.0 };
+    let pad_x = 7.0;
     let height = (galley.size().y + 7.0).max(21.0);
     let width = galley.size().x + icon_size + gap + pad_x * 2.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
@@ -1327,9 +1295,6 @@ pub fn paint_progress_bar(
     }
 }
 
-/// 运行中流光已停用（保持素色扁平观感）。
-pub fn paint_sheen(_painter: &Painter, _rect: Rect, _time: f64, _color: Color32) {}
-
 /// 径向微光已停用（保持素色扁平观感）。
 pub fn paint_glow(_painter: &Painter, _center: Pos2, _radius: f32, _color: Color32, _strength: f32) {}
 
@@ -1380,13 +1345,5 @@ pub fn layout_truncated(
     painter.layout_job(job)
 }
 
-/// 绘制圆角卡片背景，返回响应。Win11 卡片：4px 圆角、1px 描边、无投影。
-pub fn card_frame() -> Frame {
-    Frame::NONE
-        .fill(CARD)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(4.0)
-        .inner_margin(Margin::same(14))
-}
 
 

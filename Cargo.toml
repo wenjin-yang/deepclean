@@ -8,7 +8,6 @@ description = "DeepClean - Windows 深度卸载与残留痕迹清理工具"
 chrono = "0.4.46"
 dirs = "7.0.0"
 eframe = { version = "0.38.1", default-features = false, features = ["glow", "default_fonts", "system_fonts", "accesskit", "clipboard", "links"] }
-egui_extras = { version = "0.38.1", default-features = false }
 raw-window-handle = "0.6"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

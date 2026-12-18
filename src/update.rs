@@ -26,6 +26,8 @@ pub struct Release {
     pub url: String,
     /// 资产大小（字节，0 表示未知）
     pub size: u64,
+    /// 资产 SHA-256（小写十六进制，None 表示服务端未提供）
+    pub sha256: Option<String>,
 }
 
 pub fn current_version() -> &'static str {
@@ -105,7 +107,7 @@ pub fn check_latest() -> Result<Option<Release>, String> {
 /// 解析 GitHub `releases/latest` 的 JSON 响应。
 fn parse_latest(text: &str, current: &str) -> Result<Option<Release>, String> {
     let v: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("解析 Release 信息失败：{e}"))?;
+        serde_json::from_str(text).map_err(|e| format!("解析 Release 信息失败：{e}"))?;
     if v.get("tag_name").is_none() {
         let msg = v
             .get("message")
@@ -154,6 +156,12 @@ fn parse_latest(text: &str, current: &str) -> Result<Option<Release>, String> {
         return Err("Release 资产缺少下载地址".to_string());
     }
     let size = asset.get("size").and_then(|x| x.as_u64()).unwrap_or(0);
+    let sha256 = asset
+        .get("digest")
+        .and_then(|x| x.as_str())
+        .and_then(|d| d.strip_prefix("sha256:"))
+        .filter(|h| h.len() == 64)
+        .map(|h| h.to_ascii_lowercase());
     let body = v
         .get("body")
         .and_then(|x| x.as_str())
@@ -175,6 +183,7 @@ fn parse_latest(text: &str, current: &str) -> Result<Option<Release>, String> {
         published_at,
         url,
         size,
+        sha256,
     }))
 }
 
@@ -233,7 +242,26 @@ pub fn download(rel: &Release) -> Result<PathBuf, String> {
         let _ = std::fs::remove_file(&dest);
         return Err("下载的文件不是有效的 Windows 可执行文件".to_string());
     }
+    // 校验下载内容的 SHA-256：GitHub Release API 提供 digest 时必验，防传输损坏/被篡改。
+    if let Some(expected) = &rel.sha256
+        && let Err(msg) = verify_sha256(&dest, expected)
+    {
+        let _ = std::fs::remove_file(&dest);
+        return Err(msg);
+    }
     Ok(dest)
+}
+
+/// 校验文件的 SHA-256 是否与期望的小写十六进制值一致。
+fn verify_sha256(path: &Path, expected: &str) -> Result<(), String> {
+    let actual = crate::sha256::file_hex(path).map_err(|e| format!("计算下载文件校验值时失败：{e}"))?;
+    if actual.eq_ignore_ascii_case(expected) {
+        Ok(())
+    } else {
+        Err(format!(
+            "下载文件校验失败（SHA-256 不匹配，已取消更新；期望 {expected}，实际 {actual}）"
+        ))
+    }
 }
 
 /// 生成自我替换脚本并启动：等当前进程退出 → 覆盖 exe → 重新启动新版本。
@@ -312,6 +340,18 @@ mod tests {
     }
 
     #[test]
+    fn sha256_verification() {
+        let path = std::env::temp_dir().join(format!("deepclean-sha-test-{}.bin", std::process::id()));
+        std::fs::write(&path, b"abc").unwrap();
+        let ok = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert!(verify_sha256(&path, ok).is_ok());
+        assert!(verify_sha256(&path, &ok.to_ascii_uppercase()).is_ok());
+        let err = verify_sha256(&path, &"0".repeat(64)).unwrap_err();
+        assert!(err.contains("SHA-256"), "unexpected: {err}");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
     fn parse_release_json() {
         let json = r##"{
             "tag_name": "v0.2.0",
@@ -319,13 +359,17 @@ mod tests {
             "published_at": "2026-02-01T00:00:00Z",
             "assets": [
                 { "name": "sha256.txt", "size": 64, "browser_download_url": "https://example.com/sha.txt" },
-                { "name": "deepclean-v0.2.0.exe", "size": 9700000, "browser_download_url": "https://example.com/deepclean-v0.2.0.exe" }
+                { "name": "deepclean-v0.2.0.exe", "size": 9700000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD", "browser_download_url": "https://example.com/deepclean-v0.2.0.exe" }
             ]
         }"##;
         let rel = parse_latest(json, "0.1.0").unwrap().unwrap();
         assert_eq!(rel.version, "0.2.0");
         assert_eq!(rel.tag, "v0.2.0");
         assert_eq!(rel.size, 9_700_000);
+        assert_eq!(
+            rel.sha256.as_deref(),
+            Some("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        );
         assert!(rel.url.ends_with("deepclean-v0.2.0.exe"));
         // 已是最新 / 更旧的标签都不提示
         assert!(parse_latest(json, "0.2.0").unwrap().is_none());

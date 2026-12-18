@@ -105,6 +105,7 @@ struct Job {
 }
 
 #[derive(Clone)]
+#[allow(clippy::large_enum_variant)]
 enum Dialog {
     Uninstall {
         app: InstalledApp,
@@ -1925,21 +1926,13 @@ impl App {
                     vec2(ui.available_width(), card_h * 2.0 + gap),
                     Sense::hover(),
                 );
-                for i in 0..4 {
+                for (i, (title, desc, icon, color)) in steps.iter().enumerate() {
                     let col = i % 2;
                     let row = i / 2;
                     let x = grid_x + col as f32 * (card_w + gap);
                     let y = grid_rect.top() + row as f32 * (card_h + gap);
                     let rect = Rect::from_min_size(pos2(x, y), vec2(card_w, card_h));
-                    step_card(
-                        ui,
-                        rect,
-                        &format!("0{}", i + 1),
-                        steps[i].0,
-                        steps[i].1,
-                        steps[i].2,
-                        steps[i].3,
-                    );
+                    step_card(ui, rect, &format!("0{}", i + 1), title, desc, *icon, *color);
                 }
                 ui.add_space(12.0);
 
@@ -4504,7 +4497,7 @@ fn render_report(ui: &mut egui::Ui, rep: &CleanReport) {
 // ---------------------------------------------------------------------------
 
 fn qa_write_bmp(path: &std::path::Path, img: &egui::ColorImage) -> std::io::Result<()> {
-    let [w, h] = img.size();
+    let [w, h] = img.resolution();
     let row_bytes = w * 4;
     let data_size = row_bytes * h;
     let mut buf = Vec::with_capacity(54 + data_size);
@@ -4660,6 +4653,7 @@ fn qa_release() -> Release {
         published_at: "2026-01-08T10:12:00Z".to_string(),
         url: "https://example.com/deepclean-v0.1.1.exe".to_string(),
         size: 9_650_000,
+        sha256: None,
     }
 }
 

@@ -10,9 +10,12 @@ DeepClean — Windows 深度卸载与残留痕迹清理工具（Rust + egui/efra
 ```powershell
 cargo check
 cargo build --release   # 产物 target\release\deepclean.exe（GUI 子系统，无控制台窗口）
-cargo test              # 现有单元测试（reg / scan 等纯逻辑）
+cargo test              # 现有单元测试（reg / scan / update / sha256 等纯逻辑）
+cargo clippy --all-targets -- -D warnings   # CI 同样跑，必须 0 警告
 cargo run               # 调试运行（带控制台）
 ```
+
+- CI：`.github/workflows/ci.yml` 在 push / PR 时跑 `cargo test` + `clippy -D warnings`；`.github/workflows/release.yml` 在 `v*` tag 时构建并发布 Release 资产。
 
 - 需要 Windows + Rust stable（edition 2024）。
 - 图标资源通过 `build.rs` 调用 `rc.exe` 嵌入 exe。修改 `assets/icons/` 后必须重新编译才会生效。
@@ -65,7 +68,7 @@ src/update.rs         应用自身更新：查询 GitHub Releases、下载并自
 
 - 窗口开启透明视口（`.with_transparent(true)` + `clear_color` 返回全透明），首帧通过 `winutil::apply_backdrop(hwnd)` 调用 DWM 材质：暗色标题栏 + 圆角 + Acrylic（`DWMSBT_TRANSIENTWINDOW`，失败回退 Mica `DWMSBT_MAINWINDOW`，旧系统再回退 `SetWindowCompositionAttribute`）。两个窗口（`app.rs` 主页、`elevate.rs` 提权对话框）都要走这条路径。
 - 调色板集中在 `src/ui.rs` 顶部，**全部是预乘 alpha 的半透明表面色**（用 `Color32::from_rgba_unmultiplied_const`）：`BG_MAIN` rgba(18,18,24,164)、`BG_SIDEBAR` rgba(16,16,22,132)、`BG_TOP` rgba(22,22,28,140)、`CARD` 白 20、`CARD_ALT` 白 11、`INPUT_BG` 白 24、`BORDER` 白 30、`BORDER_STRONG` 白 54、`SURFACE`（弹窗/对话框）rgba(34,34,42,250)、`ACCENT` 96,205,255、`ON_ACCENT` 强调填充上的深色文字。`ui::alpha` / `ui::mix` 在非预乘空间计算并保留透明度，不要再改回 `Color32::from_rgb`（会把透明层变黑）。
-- `paint_glow` / `paint_sheen` / `paint_top_highlight` / `paint_vgradient` / `paint_hgradient` 多为保留函数名但已中性化（纯色或无操作），不要恢复发光、渐变、高光效果；`SHADOW_CARD` 为无投影。
+- `paint_glow` / `paint_top_highlight` / `paint_vgradient` / `paint_hgradient` 多为保留函数名但已中性化（纯色或无操作），不要恢复发光、渐变、高光效果；`SHADOW_CARD` 为无投影。
 - 圆角约定：卡片/行/控件 4~6px，对话框/窗口 8px，不要再用 12~16px 大圆角。
 - 字体：西文优先 Segoe UI（粗体 Segoe UI Bold），中文回退微软雅黑；**按钮标签用常规字重**（`FontId::proportional`），用粗体会显得发扁。
 - 语义色只用于语义本身：`RED`（危险/错误/高风险）、`ORANGE`（警告/中风险）、`GREEN`（安全/成功/低风险）。其余一律走 `ACCENT` / 灰阶；不要给卡片/行加彩色底色（Win11 平面分层）。
