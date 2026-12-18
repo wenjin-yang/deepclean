@@ -1,0 +1,1675 @@
+//! 主界面各页面：顶栏、搜索框、软件列表、详情页、欢迎页、扫描区。
+
+use super::*;
+
+impl App {
+
+
+    // -----------------------------------------------------------------------
+    // 顶栏
+    // -----------------------------------------------------------------------
+
+    pub(super) fn top_bar(&mut self, ui: &mut egui::Ui) {
+        let mut refresh_clicked = false;
+        let mut open_quarantine = false;
+        let mut open_log = false;
+        let mut update_clicked = false;
+        egui::Panel::top("top_bar")
+            .frame(egui::Frame::NONE.fill(BG_TOP))
+            .show(ui, |ui| {
+                ui.style_mut().interaction.selectable_labels = false;
+                let full = ui.max_rect();
+                paint_vgradient(ui.painter(), full, BG_TOP_HI, BG_TOP);
+                ui.painter().hline(
+                    full.x_range(),
+                    full.bottom() - 0.5,
+                    Stroke::new(1.0, BORDER),
+                );
+                egui::Frame::NONE
+                    .inner_margin(Margin::symmetric(16, 7))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            // 品牌标志
+                            let (logo_rect, _) =
+                                ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
+                            ui.painter().image(
+                                self.logos.small.id(),
+                                logo_rect.shrink(1.0),
+                                Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                                Color32::WHITE,
+                            );
+                            ui.add_space(2.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.label(bold("DeepClean", 16.0, TEXT));
+                                ui.label(label_text(
+                                    format!(
+                                        "深度卸载与残留清理 · v{}",
+                                        env!("CARGO_PKG_VERSION")
+                                    ),
+                                    10.5,
+                                    MUTED,
+                                ));
+                            });
+                            ui.add_space(12.0);
+                            let (div_rect, _) =
+                                ui.allocate_exact_size(vec2(1.0, 26.0), Sense::hover());
+                            ui.painter().rect_filled(div_rect, 0.5, BORDER);
+                            ui.add_space(4.0);
+                            badge_icon(
+                                ui,
+                                &format!("已安装 {}", self.all_apps.len()),
+                                ACCENT,
+                                Icon::Apps,
+                            )
+                            .on_hover_text("注册表中读取到的已安装软件条目总数（含被筛选隐藏的条目）");
+
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if winutil::is_admin() {
+                                    badge_icon(ui, "管理员权限", GREEN, Icon::ShieldCheck)
+                                        .on_hover_text("已具备完整清理权限");
+                                } else {
+                                    badge_icon(ui, "普通权限", ORANGE, Icon::Shield)
+                                        .on_hover_text(
+                                            "未以管理员身份运行：Program Files、HKLM 注册表、服务、计划任务等清理可能失败。",
+                                        );
+                                }
+                                ui.add_space(4.0);
+                                if action_button(
+                                    ui,
+                                    Some(Icon::Refresh),
+                                    "刷新列表",
+                                    ButtonKind::Neutral,
+                                    true,
+                                )
+                                .on_hover_text("重新读取注册表中的已安装软件列表")
+                                .clicked()
+                                {
+                                    refresh_clicked = true;
+                                }
+                                ui.add_space(2.0);
+                                if small_action_button(
+                                    ui,
+                                    Some(Icon::Folder),
+                                    "打开日志",
+                                    ButtonKind::Ghost,
+                                    true,
+                                )
+                                .on_hover_text(log::log_path().display().to_string())
+                                .clicked()
+                                {
+                                    open_log = true;
+                                }
+                                ui.add_space(2.0);
+                                if small_action_button(
+                                    ui,
+                                    Some(Icon::Archive),
+                                    &format!("隔离区管理 ({})", self.quarantine.len()),
+                                    ButtonKind::AccentTinted,
+                                    true,
+                                )
+                                .on_hover_text("查看、还原或永久删除隔离备份")
+                                    .clicked()
+                                {
+                                    open_quarantine = true;
+                                }
+                                ui.add_space(2.0);
+                                match &self.update {
+                                    UpdateState::Checking => {
+                                        small_action_button(
+                                            ui,
+                                            Some(Icon::Download),
+                                            "检查中…",
+                                            ButtonKind::Ghost,
+                                            false,
+                                        )
+                                        .on_hover_text("正在查询 GitHub 上的最新版本…");
+                                    }
+                                    UpdateState::Available(rel)
+                                    | UpdateState::Downloading(rel)
+                                    | UpdateState::Ready(rel, _) => {
+                                        let label = if matches!(
+                                            self.update,
+                                            UpdateState::Ready(_, _)
+                                        ) {
+                                            format!("安装更新 {}", rel.version)
+                                        } else {
+                                            format!("更新 {}", rel.version)
+                                        };
+                                        if small_action_button(
+                                            ui,
+                                            Some(Icon::Download),
+                                            &label,
+                                            ButtonKind::AccentTinted,
+                                            true,
+                                        )
+                                        .on_hover_text(format!(
+                                            "发现新版本 {}，点击查看更新内容",
+                                            rel.tag
+                                        ))
+                                        .clicked()
+                                        {
+                                            update_clicked = true;
+                                        }
+                                    }
+                                    _ => {
+                                        if small_action_button(
+                                            ui,
+                                            Some(Icon::Refresh),
+                                            "检查更新",
+                                            ButtonKind::Ghost,
+                                            true,
+                                        )
+                                        .on_hover_text("检查 GitHub 上是否有更新的 DeepClean 版本")
+                                        .clicked()
+                                        {
+                                            update_clicked = true;
+                                        }
+                                    }
+                                }
+                                ui.add_space(8.0);
+
+                                // 状态区：占据剩余宽度，过长自动省略
+                                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                                    if let Some(job) = &self.job {
+                                        ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
+                                        ui.add_space(2.0);
+                                        ui.add(
+                                            egui::Label::new(label_text(
+                                                &job.label,
+                                                12.5,
+                                                ACCENT_LIGHT,
+                                            ))
+                                            .truncate()
+                                            .selectable(false),
+                                        )
+                                        .on_hover_text(&job.label);
+                                        ui.label(label_text(
+                                            format!(
+                                                "已用时 {}",
+                                                util::format_duration(job.started.elapsed())
+                                            ),
+                                            12.0,
+                                            MUTED,
+                                        ));
+                                        if matches!(job.kind, JobKind::Uninstall)
+                                            && !job.skip.load(Ordering::Relaxed)
+                                            && small_action_button(
+                                                ui,
+                                                Some(Icon::Bolt),
+                                                "不再等待",
+                                                ButtonKind::Warning,
+                                                true,
+                                            )
+                                            .on_hover_text(
+                                                "卸载主程序已退出但仍在等待其后台子进程时，点击可立即停止等待并开始扫描残留",
+                                            )
+                                            .clicked()
+                                        {
+                                            job.skip.store(true, Ordering::Relaxed);
+                                        }
+                                    } else {
+                                        let dot_color = if self.current_app.is_some() {
+                                            GREEN
+                                        } else {
+                                            ACCENT
+                                        };
+                                        let (r, _) = ui.allocate_exact_size(
+                                            vec2(12.0, 12.0),
+                                            Sense::hover(),
+                                        );
+                                        ui.painter().circle_filled(r.center(), 3.2, dot_color);
+                                        ui.add_space(2.0);
+                                        ui.add(
+                                            egui::Label::new(label_text(
+                                                self.status.clone(),
+                                                12.3,
+                                                TEXT_SOFT,
+                                            ))
+                                            .truncate()
+                                            .selectable(false),
+                                        )
+                                        .on_hover_text(&self.status);
+                                    }
+                                });
+                            });
+                        });
+                    });
+            });
+        if refresh_clicked {
+            self.on_refresh_clicked();
+        }
+        if open_quarantine {
+            self.show_quarantine = true;
+            self.refresh_quarantine();
+        }
+        if open_log {
+            let dir = log::log_path()
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(util::log_dir);
+            let _ = std::fs::create_dir_all(&dir);
+            util::open_folder(&dir);
+        }
+        if update_clicked {
+            let has_release = matches!(
+                self.update,
+                UpdateState::Available(_) | UpdateState::Downloading(_) | UpdateState::Ready(_, _)
+            );
+            if has_release {
+                self.update_dialog = true;
+            } else {
+                self.spawn_update_check(true);
+            }
+        }
+    }
+
+
+    // -----------------------------------------------------------------------
+    // 左侧软件列表
+    // -----------------------------------------------------------------------
+
+    pub(super) fn search_box(&mut self, ui: &mut egui::Ui) {
+        let width = ui.available_width();
+        let height = 36.0;
+        let (rect, bg_resp) = ui.allocate_exact_size(vec2(width, height), Sense::click());
+        let id = ui.scope_id().with("deepclean_search_input");
+        let focused = ui.memory(|m| m.has_focus(id));
+        let has_text = !self.search.is_empty();
+        let clear_rect = Rect::from_center_size(
+            pos2(rect.right() - 19.0, rect.center().y),
+            vec2(22.0, 22.0),
+        );
+        let clear_resp = ui.interact(clear_rect, ui.scope_id().with("search_clear"), Sense::click());
+        let clear_hovered = has_text && clear_resp.hovered();
+
+        let painter = ui.painter().clone();
+        painter.rect_filled(rect, 4.0, INPUT_BG);
+        painter.rect_stroke(
+            rect,
+            4.0,
+            Stroke::new(
+                if focused { 2.0 } else { 1.0 },
+                if focused {
+                    ACCENT
+                } else if bg_resp.hovered() {
+                    BORDER_STRONG
+                } else {
+                    BORDER
+                },
+            ),
+            StrokeKind::Inside,
+        );
+        draw_icon(
+            &painter,
+            pos2(rect.left() + 19.0, rect.center().y),
+            15.0,
+            Icon::Search,
+            if focused { ACCENT_LIGHT } else { MUTED },
+            1.7,
+        );
+
+        // 左侧留图标位，右侧在有清除按钮时留白；文字左对齐
+        let text_rect = Rect::from_min_max(
+            pos2(rect.left() + 34.0, rect.top()),
+            pos2(
+                rect.right() - if has_text { 34.0 } else { 10.0 },
+                rect.bottom(),
+            ),
+        );
+        let mut child = ui.new_child(
+            UiBuilder::new()
+                .id_salt("search_edit")
+                .max_rect(text_rect)
+                .layout(Layout::left_to_right(Align::Center)),
+        );
+        child.style_mut().interaction.selectable_labels = false;
+        let resp = child.add(
+            egui::TextEdit::singleline(&mut self.search)
+                .id(id)
+                .frame(egui::Frame::NONE)
+                .margin(Margin::symmetric(0, 6))
+                .hint_text(RichText::new("搜索名称 / 发布者 / 版本").size(13.0).color(FAINT))
+                .font(FontId::proportional(13.3))
+                .text_color(TEXT)
+                .align(Align2::LEFT_CENTER)
+                .desired_width(f32::INFINITY),
+        );
+
+        if has_text {
+            if clear_hovered {
+                painter.circle_filled(clear_rect.center(), 11.0, alpha(Color32::WHITE, 20));
+            }
+            draw_icon(
+                &painter,
+                clear_rect.center(),
+                12.5,
+                Icon::Close,
+                if clear_hovered { TEXT } else { MUTED },
+                1.7,
+            );
+            if clear_resp.clicked() {
+                self.search.clear();
+                resp.request_focus();
+            }
+        }
+        if bg_resp.clicked() && !clear_resp.clicked() {
+            resp.request_focus();
+        }
+    }
+
+
+    pub(super) fn app_list_panel(&mut self, ui: &mut egui::Ui) {
+        let q = self.search.trim().to_lowercase();
+        let show_system = self.show_system;
+        let show_updates = self.show_updates;
+        let filtered: Vec<usize> = self
+            .all_apps
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| {
+                (!a.system_component || show_system)
+                    && (!a.is_update || show_updates)
+                    && (q.is_empty()
+                        || a.name.to_lowercase().contains(&q)
+                        || a.publisher.to_lowercase().contains(&q)
+                        || a.version.to_lowercase().contains(&q))
+            })
+            .map(|(i, _)| i)
+            .collect();
+        let system_count = self.all_apps.iter().filter(|a| a.system_component).count();
+        let update_count = self.all_apps.iter().filter(|a| a.is_update).count();
+
+        let mut clicked: Option<usize> = None;
+        let mut clear_selection = false;
+
+        egui::Panel::left("app_panel")
+            .resizable(true)
+            .default_size(470.0)
+            .min_size(390.0)
+            .max_size(620.0)
+            .frame(egui::Frame::NONE.fill(BG_SIDEBAR))
+            .show(ui, |ui| {
+                ui.style_mut().interaction.selectable_labels = false;
+                let full = ui.max_rect();
+                paint_vgradient(ui.painter(), full, BG_SIDEBAR_TOP, BG_SIDEBAR_BOTTOM);
+                ui::paint_glow(
+                    ui.painter(),
+                    pos2(full.left() + 30.0, full.top() + 4.0),
+                    220.0,
+                    ACCENT,
+                    0.10,
+                );
+                ui.painter().rect_filled(
+                    Rect::from_min_size(pos2(full.left(), full.top()), vec2(full.width(), 1.0)),
+                    0.0,
+                    alpha(Color32::WHITE, 14),
+                );
+                ui.painter().vline(
+                    full.right() - 0.5,
+                    full.y_range(),
+                    Stroke::new(1.0, BORDER),
+                );
+                egui::Frame::NONE
+                    .inner_margin(Margin {
+                        left: 14,
+                        right: 14,
+                        top: 12,
+                        bottom: 10,
+                    })
+                    .show(ui, |ui| {
+                        // 标题行
+                        ui.horizontal(|ui| {
+                            paint_icon_tile(ui, Icon::Apps, 30.0, ACCENT);
+                            ui.add_space(2.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 0.0;
+                                ui.label(bold("已安装软件", 15.5, TEXT));
+                                ui.label(label_text(
+                                    format!(
+                                        "显示 {} / 共 {} 项",
+                                        filtered.len(),
+                                        self.all_apps.len()
+                                    ),
+                                    11.0,
+                                    MUTED,
+                                ));
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if self.selected_id.is_some()
+                                    && small_action_button(
+                                        ui,
+                                        Some(Icon::Close),
+                                        "取消选择",
+                                        ButtonKind::Ghost,
+                                        true,
+                                    )
+                                    .on_hover_text("返回欢迎页并清空当前扫描状态")
+                                    .clicked()
+                                {
+                                    clear_selection = true;
+                                }
+                            });
+                        });
+                        ui.add_space(10.0);
+                        // 搜索框
+                        self.search_box(ui);
+                        ui.add_space(8.0);
+                        // 筛选标签
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 6.0;
+                            toggle_chip(
+                                ui,
+                                &mut self.show_system,
+                                "系统组件",
+                                system_count,
+                                ACCENT,
+                            )
+                            .on_hover_text("默认隐藏标记为 SystemComponent 的系统组件；开启后显示");
+                            toggle_chip(ui, &mut self.show_updates, "更新", update_count, ACCENT)
+                                .on_hover_text("默认隐藏系统补丁/更新条目；开启后显示");
+                        });
+                        ui.add_space(8.0);
+                        let (line_rect, _) =
+                            ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+                        ui.painter().rect_filled(line_rect, 0.0, BORDER);
+                        ui.add_space(6.0);
+
+                        if filtered.is_empty() {
+                            ui.add_space(46.0);
+                            ui.vertical_centered(|ui| {
+                                paint_icon_tile(ui, Icon::Search, 54.0, FAINT);
+                                ui.add_space(12.0);
+                                ui.label(bold(
+                                    if self.all_apps.is_empty() {
+                                        "未读取到已安装软件"
+                                    } else {
+                                        "没有符合筛选条件的软件"
+                                    },
+                                    15.0,
+                                    TEXT_SOFT,
+                                ));
+                                ui.add_space(4.0);
+                                let hint = if self.all_apps.is_empty() {
+                                    "尝试点击右上角「刷新列表」重新读取注册表。".to_string()
+                                } else if !self.show_system || !self.show_updates {
+                                    "提示：可开启上方的「系统组件 / 更新」筛选项查看被隐藏的条目，或清空搜索关键词。".to_string()
+                                } else {
+                                    "没有匹配当前关键词的软件，试试更换关键词。".to_string()
+                                };
+                                ui.add(
+                                    egui::Label::new(label_text(hint, 12.2, MUTED))
+                                        .wrap()
+                                        .selectable(false),
+                                );
+                            });
+                            return;
+                        }
+
+                        let selected_id = self.selected_id.clone();
+                        egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .id_salt("app_list_scroll")
+                            .show_rows(ui, 56.0, filtered.len(), |ui, range| {
+                                for pos in range {
+                                    let idx = filtered[pos];
+                                    let app = &self.all_apps[idx];
+                                    let selected = selected_id.as_deref() == Some(app.id.as_str());
+                                    let icon = self.icons.get(ui.ctx(), app, 34.0);
+                                    let resp =
+                                        app_row(ui, pos, app, selected, icon.as_ref());
+                                    if resp.clicked() {
+                                        clicked = Some(idx);
+                                    }
+                                }
+                            });
+                    });
+            });
+
+        if clear_selection {
+            self.selected_id = None;
+            self.current_app = None;
+            self.items.clear();
+            self.notes.clear();
+            self.scanned = false; self.scan_popup = false;
+            self.scan_app_id = None;
+            self.last_report = None;
+        } else if let Some(idx) = clicked {
+            let app = self.all_apps[idx].clone();
+            self.select_app(app);
+        }
+    }
+
+
+    // -----------------------------------------------------------------------
+    // 右侧主面板
+    // -----------------------------------------------------------------------
+
+    pub(super) fn central_panel(&mut self, ui: &mut egui::Ui) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE.fill(BG_MAIN))
+            .show(ui, |ui| {
+                let full = ui.max_rect();
+                let painter = ui.painter().with_clip_rect(full);
+                // 纵向渐变底色 + 两处柔和的极光。
+                paint_vgradient(&painter, full, BG_MAIN_TOP, BG_MAIN_BOTTOM);
+                ui::paint_glow(
+                    &painter,
+                    pos2(full.right() - 70.0, full.top() + 20.0),
+                    420.0,
+                    ACCENT,
+                    0.13,
+                );
+                ui::paint_glow(
+                    &painter,
+                    pos2(full.left() + 90.0, full.bottom() - 10.0),
+                    360.0,
+                    VIOLET,
+                    0.10,
+                );
+                ui::paint_glow(
+                    &painter,
+                    pos2(full.center().x, full.top() + full.height() * 0.45),
+                    320.0,
+                    CYAN,
+                    0.035,
+                );
+
+                let inner = Rect::from_min_max(
+                    pos2(full.left() + 22.0, full.top() + 14.0),
+                    pos2(full.right() - 14.0, full.bottom() - 10.0),
+                );
+                let mut cui = ui.new_child(
+                    UiBuilder::new()
+                        .id_salt("central_content")
+                        .max_rect(inner)
+                        .layout(Layout::top_down(Align::LEFT)),
+                );
+                cui.style_mut().interaction.selectable_labels = false;
+
+                if self.notice.is_some() {
+                    self.notice_banner(&mut cui);
+                    cui.add_space(10.0);
+                }
+
+                let Some(app) = self.current_app.clone() else {
+                    self.welcome_ui(&mut cui);
+                    return;
+                };
+                let mut scroll = egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .id_salt("detail_scroll");
+                if self.qa.is_some() {
+                    scroll = scroll.vertical_scroll_offset(self.qa_scroll);
+                }
+                scroll.show(&mut cui, |ui| {
+                    self.app_details_ui(ui, &app);
+                });
+            });
+    }
+
+
+    pub(super) fn notice_banner(&mut self, ui: &mut egui::Ui) {
+        let Some(n) = self.notice.clone() else {
+            return;
+        };
+        let (color, icon) = if n.error {
+            (RED, Icon::Alert)
+        } else {
+            (ACCENT, Icon::Info)
+        };
+        let width = ui.available_width();
+        let text_color = if n.error {
+            mix(RED, Color32::WHITE, 0.55)
+        } else {
+            TEXT_SOFT
+        };
+        let text_w = (width - 16.0 * 2.0 - 22.0 - 10.0 - 36.0).max(80.0);
+        let galley = ui::layout_wrapped(
+            ui.painter(),
+            &n.text,
+            FontId::proportional(12.8),
+            text_color,
+            text_w,
+        );
+        let content_h = galley.size().y.max(22.0);
+        let height = content_h + 9.0 * 2.0;
+        let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+        let close_rect = Rect::from_center_size(
+            pos2(rect.right() - 16.0 - 10.0, rect.center().y),
+            vec2(22.0, 22.0),
+        );
+        let close_resp = ui.interact(close_rect, ui.scope_id().with("notice_close"), Sense::click());
+        let p = ui.painter();
+        if n.error {
+            p.add(
+                egui::epaint::Shadow {
+                    offset: [0, 4],
+                    blur: 14,
+                    spread: 0,
+                    color: alpha(RED, 32),
+                }
+                .as_shape(rect, 12.0),
+            );
+        }
+        p.rect_filled(
+            rect,
+            12.0,
+            if n.error {
+                Color32::from_rgba_unmultiplied(64, 38, 38, 210)
+            } else {
+                Color32::from_rgba_unmultiplied(34, 50, 66, 210)
+            },
+        );
+        p.rect_stroke(
+            rect,
+            12.0,
+            Stroke::new(1.0, alpha(color, 105)),
+            StrokeKind::Inside,
+        );
+        paint_top_highlight(p, rect, 12.0, 18);
+        // 左侧强调条
+        let bar = Rect::from_min_size(
+            pos2(rect.left() + 6.0, rect.top() + 9.0),
+            vec2(3.0, (rect.height() - 18.0).max(6.0)),
+        );
+        paint_vgradient(p, bar, color, color);
+        draw_icon(
+            p,
+            pos2(rect.left() + 16.0 + 9.0, rect.center().y),
+            17.0,
+            icon,
+            color,
+            1.8,
+        );
+        let gy = rect.center().y - galley.size().y * 0.5;
+        p.galley(pos2(rect.left() + 16.0 + 22.0 + 18.0, gy), galley, text_color);
+        if close_resp.hovered() {
+            p.circle_filled(close_rect.center(), 11.0, alpha(Color32::WHITE, 18));
+        }
+        draw_icon(
+            p,
+            close_rect.center(),
+            12.0,
+            Icon::Close,
+            if close_resp.hovered() { TEXT } else { MUTED },
+            1.7,
+        );
+        if close_resp.clicked() {
+            self.notice = None;
+        }
+    }
+
+
+    pub(super) fn welcome_ui(&mut self, ui: &mut egui::Ui) {
+        egui::ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .id_salt("welcome_scroll")
+            .show(ui, |ui| {
+                let avail = ui.available_width();
+                ui.add_space(6.0);
+
+                // 品牌 Hero（紧凑排版，确保整页在一屏内展示完）
+                let (logo_rect, _) = ui.allocate_exact_size(vec2(avail, 72.0), Sense::hover());
+                let center = logo_rect.center();
+                {
+                    let p = ui.painter();
+                    p.image(
+                        self.logos.large.id(),
+                        Rect::from_center_size(center, vec2(56.0, 56.0)),
+                        Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                        Color32::WHITE,
+                    );
+                }
+
+                // 双色标题 Deep + Clean
+                let (title_rect, _) =
+                    ui.allocate_exact_size(vec2(avail, 36.0), Sense::hover());
+                {
+                    let p = ui.painter();
+                    let g1 = p.layout_no_wrap(
+                        "Deep".to_owned(),
+                        bold_font(27.0),
+                        Color32::PLACEHOLDER,
+                    );
+                    let g2 = p.layout_no_wrap(
+                        "Clean".to_owned(),
+                        bold_font(27.0),
+                        Color32::PLACEHOLDER,
+                    );
+                    let total_w = g1.size().x + g2.size().x;
+                    let x0 = title_rect.center().x - total_w * 0.5;
+                    let y0 = title_rect.center().y - g1.size().y * 0.5;
+                    p.galley(pos2(x0, y0), g1, TEXT);
+                    p.galley(pos2(x0 + total_w - g2.size().x, y0), g2, TEXT);
+                }
+                // 副标题
+                let (tag_rect, _) =
+                    ui.allocate_exact_size(vec2(avail, 20.0), Sense::hover());
+                {
+                    let p = ui.painter();
+                    let tag = p.layout_no_wrap(
+                        "深度卸载 · 残留扫描 · 隔离备份 · 一键还原".to_owned(),
+                        FontId::proportional(13.0),
+                        Color32::PLACEHOLDER,
+                    );
+                    p.galley(
+                        pos2(
+                            tag_rect.center().x - tag.size().x * 0.5,
+                            tag_rect.center().y - tag.size().y * 0.5,
+                        ),
+                        tag,
+                        MUTED,
+                    );
+                }
+                ui.add_space(4.0);
+                ui.vertical_centered(|ui| {
+                    let badges: [(&str, Color32, Icon); 3] = [
+                        ("官方卸载", ACCENT, Icon::Bolt),
+                        ("只读扫描", ACCENT, Icon::Radar),
+                        ("隔离可还原", ACCENT, Icon::ShieldCheck),
+                    ];
+                    let gap = 8.0;
+                    let widths: Vec<f32> = badges
+                        .iter()
+                        .map(|(text, _, _)| {
+                            let g = ui.painter().layout_no_wrap(
+                                (*text).to_owned(),
+                                bold_font(10.8),
+                                Color32::PLACEHOLDER,
+                            );
+                            g.size().x + 11.0 + 4.0 + 14.0
+                        })
+                        .collect();
+                    let total: f32 =
+                        widths.iter().sum::<f32>() + gap * (badges.len() as f32 - 1.0);
+                    ui.allocate_ui_with_layout(
+                        vec2(total, 22.0),
+                        egui::Layout::left_to_right(egui::Align::Center),
+                        |ui| {
+                            ui.spacing_mut().item_spacing.x = gap;
+                            for (text, color, icon) in badges {
+                                badge_icon(ui, text, color, icon);
+                            }
+                        },
+                    );
+                });
+                ui.add_space(14.0);
+
+                // 2×2 步骤卡片
+                let steps: [(&str, &str, Icon, Color32); 4] = [
+                    (
+                        "选择软件",
+                        "在左侧列表点击软件，右侧显示发布者、版本、安装目录与卸载命令。",
+                        Icon::Apps,
+                        ACCENT,
+                    ),
+                    (
+                        "运行卸载",
+                        "点击「卸载软件」调用官方卸载程序；「强制卸载」先结束相关进程，无法卸载时转为扫描。",
+                        Icon::Bolt,
+                        ACCENT,
+                    ),
+                    (
+                        "扫描残留",
+                        "扫描文件、快捷方式、注册表、服务、计划任务、临时文件等残留。",
+                        Icon::Radar,
+                        ACCENT,
+                    ),
+                    (
+                        "确认清理",
+                        "默认只勾选低风险项；隔离清理可随时还原，永久删除不可恢复。",
+                        Icon::ShieldCheck,
+                        ACCENT,
+                    ),
+                ];
+                // 2×2 步骤卡片 + 安全机制横条：统一网格宽度，随窗口缩放始终左右对齐
+                let gap = 12.0;
+                let grid_w = ui.available_width().min(840.0);
+                let grid_x = ui.cursor().min.x + ((ui.available_width() - grid_w) * 0.5).max(0.0);
+                let card_w = ((grid_w - gap) * 0.5).max(60.0);
+                let pad = 12.0;
+                let desc_w = (card_w - pad * 2.0).max(60.0);
+                let desc_h = steps
+                    .iter()
+                    .map(|s| {
+                        ui::layout_wrapped(
+                            ui.painter(),
+                            s.1,
+                            FontId::proportional(12.0),
+                            MUTED,
+                            desc_w,
+                        )
+                        .size()
+                        .y
+                    })
+                    .fold(0.0f32, f32::max);
+                let card_h = pad + 32.0 + 10.0 + desc_h + pad;
+                let (grid_rect, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), card_h * 2.0 + gap),
+                    Sense::hover(),
+                );
+                for (i, (title, desc, icon, color)) in steps.iter().enumerate() {
+                    let col = i % 2;
+                    let row = i / 2;
+                    let x = grid_x + col as f32 * (card_w + gap);
+                    let y = grid_rect.top() + row as f32 * (card_h + gap);
+                    let rect = Rect::from_min_size(pos2(x, y), vec2(card_w, card_h));
+                    step_card(ui, rect, &format!("0{}", i + 1), title, desc, *icon, *color);
+                }
+                ui.add_space(12.0);
+
+                // 安全机制横条（与上方网格同宽对齐，详情在悬停提示中）
+                {
+                    let pad_x = 14.0;
+                    let pad_y = 10.0;
+                    let text_w = (grid_w - pad_x * 2.0 - 32.0 - 12.0).max(60.0);
+                    let title_g = ui.painter().layout_no_wrap(
+                        "安全机制".to_owned(),
+                        bold_font(13.2),
+                        GREEN,
+                    );
+                    let desc_g = ui::layout_wrapped(
+                        ui.painter(),
+                        "系统关键路径与注册表容器始终受保护；隔离区备份可逐项还原，被占用的文件安排重启后删除。",
+                        FontId::proportional(11.8),
+                        MUTED,
+                        text_w,
+                    );
+                    let text_h = title_g.size().y + 3.0 + desc_g.size().y;
+                    let bar_h = text_h.max(32.0) + pad_y * 2.0;
+                    let (bar_area, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), bar_h),
+                        Sense::hover(),
+                    );
+                    let rect = Rect::from_min_size(
+                        pos2(grid_x, bar_area.top()),
+                        vec2(grid_w, bar_h),
+                    );
+                    let resp = ui.interact(
+                        rect,
+                        ui.scope_id().with("welcome_safety_bar"),
+                        Sense::hover(),
+                    );
+                    let p = ui.painter();
+                    p.rect_filled(rect, 6.0, CARD_ALT);
+                    p.rect_stroke(
+                        rect,
+                        6.0,
+                        Stroke::new(1.0, BORDER),
+                        StrokeKind::Inside,
+                    );
+                    let tile_rect = Rect::from_min_size(
+                        pos2(rect.left() + pad_x, rect.center().y - 16.0),
+                        vec2(32.0, 32.0),
+                    );
+                    paint_icon_tile_rect(p, tile_rect, Icon::ShieldCheck, GREEN);
+                    let tx = tile_rect.right() + 12.0;
+                    let ty = rect.center().y - text_h * 0.5;
+                    p.galley(pos2(tx, ty), title_g.clone(), GREEN);
+                    p.galley(pos2(tx, ty + title_g.size().y + 3.0), desc_g, MUTED);
+                    resp.on_hover_text(
+                        "系统关键路径（Windows、System32、Program Files 根目录、Desktop 等）与关键注册表容器（SOFTWARE、Classes、Run 键本身等）始终受保护，不会被删除。\n隔离区位于 %LOCALAPPDATA%\\DeepClean\\Quarantine，每个备份附带 manifest.json 清单，可逐项还原；被占用的文件会安排在下次重启后删除，并在清理报告中标注。",
+                    );
+                }
+                ui.add_space(8.0);
+            });
+    }
+
+
+    pub(super) fn app_details_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp) {
+        let busy = self.job.is_some();
+        let still_listed = self.all_apps.iter().any(|a| a.id == app.id);
+
+        // ----- Hero 卡片 -----
+        let hero_icon = self.icons.get(ui.ctx(), app, 64.0);
+        let hero_resp = egui::Frame::NONE
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(8.0)
+            .inner_margin(Margin::same(16))
+            .shadow(SHADOW_CARD)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(vec2(64.0, 64.0), Sense::hover());
+                    if let Some(tex) = &hero_icon {
+                        ui.painter().image(
+                            tex.id(),
+                            rect.shrink(2.0),
+                            Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
+                            Color32::WHITE,
+                        );
+                    } else {
+                        paint_app_avatar(ui.painter(), rect, &app.name, true);
+                    }
+                    ui.add_space(4.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 7.0;
+                        ui.add(
+                            egui::Label::new(bold(app.name.clone(), 22.5, TEXT))
+                                .wrap()
+                                .selectable(false),
+                        );
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                            if app.is_msi {
+                                badge(ui, "MSI", ACCENT);
+                            }
+                            if app.system_component {
+                                badge_icon(ui, "系统组件", MUTED, Icon::Gear);
+                            }
+                            if app.is_update {
+                                badge_icon(ui, "更新", MUTED, Icon::Refresh);
+                            }
+                            if still_listed {
+                                badge_icon(ui, "在已安装列表中", GREEN, Icon::CheckCircle);
+                            } else {
+                                badge_icon(ui, "已从安装列表移除", ORANGE, Icon::Alert);
+                            }
+                        });
+                    });
+                });
+            });
+        paint_top_highlight(
+            ui.painter(),
+            hero_resp.response.rect,
+            16.0,
+            30,
+        );
+        ui.add_space(12.0);
+
+        // ----- 统计小卡片 -----
+        let gap = 10.0;
+        let tile_w = ((ui.available_width() - gap * 3.0) / 4.0).max(96.0);
+        let publisher = if app.publisher.trim().is_empty() {
+            "-".to_string()
+        } else {
+            app.publisher.clone()
+        };
+        let version = if app.version.trim().is_empty() {
+            "-".to_string()
+        } else {
+            app.version.clone()
+        };
+        let size_text = app.size_text();
+        let date_text = if app.install_date.trim().is_empty() {
+            "-".to_string()
+        } else {
+            format_install_date(&app.install_date)
+        };
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = gap;
+            stat_tile(ui, tile_w, Icon::Building, VIOLET, "发布者", &publisher)
+                .on_hover_text(if app.publisher.trim().is_empty() {
+                    "未登记发布者".to_string()
+                } else {
+                    app.publisher.clone()
+                });
+            stat_tile(ui, tile_w, Icon::Tag, CYAN, "版本", &version)
+                .on_hover_text(format!("版本：{version}"));
+            stat_tile(ui, tile_w, Icon::Box, ORANGE, "占用空间", &size_text)
+                .on_hover_text("来自注册表 EstimatedSize，可能与实际占用略有出入");
+            stat_tile(ui, tile_w, Icon::Calendar, GREEN, "安装日期", &date_text)
+                .on_hover_text(if app.install_date.trim().is_empty() {
+                    "未登记安装日期".to_string()
+                } else {
+                    format!("原始值：{}", app.install_date)
+                });
+        });
+        ui.add_space(12.0);
+
+        // ----- 操作栏 -----
+        let mut do_uninstall = false;
+        let mut do_force = false;
+        let mut do_scan = false;
+        let action_resp = egui::Frame::NONE
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(6.0)
+            .inner_margin(Margin::symmetric(14, 11))
+            .shadow(SHADOW_CARD)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    if action_button(ui, Some(Icon::Trash), "卸载软件", ButtonKind::Primary, !busy)
+                        .on_hover_text("调用软件自带的官方卸载程序；完成后按设置自动扫描残留")
+                        .clicked()
+                    {
+                        do_uninstall = true;
+                    }
+                    if action_button(ui, Some(Icon::Bolt), "强制卸载", ButtonKind::Warning, !busy)
+                        .on_hover_text(
+                            "先结束相关进程再运行官方卸载程序；若未登记卸载程序或无法卸载，则直接扫描残留",
+                        )
+                        .clicked()
+                    {
+                        do_force = true;
+                    }
+                    if action_button(ui, Some(Icon::Radar), "仅扫描残留", ButtonKind::Neutral, !busy)
+                        .on_hover_text(
+                            "不运行卸载程序，只读扫描该软件目前在系统中的残留，不修改任何内容",
+                        )
+                        .clicked()
+                    {
+                        do_scan = true;
+                    }
+                    let (sep_rect, _) =
+                        ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                    ui.painter().rect_filled(sep_rect, 0.5, BORDER);
+                    ui.add_enabled_ui(!busy, |ui| {
+                        check_box(ui, &mut self.silent_uninstall, "静默卸载").on_hover_text(
+                            "优先使用 QuietUninstallString；MSI 使用 msiexec /qn。部分卸载程序不支持静默参数。",
+                        );
+                        check_box(ui, &mut self.auto_scan, "卸载后自动扫描");
+                    });
+                });
+            });
+        paint_top_highlight(ui.painter(), action_resp.response.rect, 14.0, 20);
+        if do_uninstall {
+            self.request_uninstall(false);
+            return;
+        }
+        if do_force {
+            self.request_uninstall(true);
+            return;
+        }
+        if do_scan {
+            let a = app.clone();
+            self.start_scan(a);
+            return;
+        }
+        ui.add_space(12.0);
+
+        // ----- 安装信息卡片 -----
+        let info_resp = egui::Frame::NONE
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(6.0)
+            .inner_margin(Margin::same(16))
+            .shadow(SHADOW_CARD)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                section_header(
+                    ui,
+                    Icon::Info,
+                    ACCENT,
+                    "安装信息",
+                    Some("来自注册表 Uninstall 项"),
+                );
+                ui.add_space(10.0);
+                let loc = app.install_location.trim().trim_matches('"');
+                let loc_exists = !loc.is_empty() && std::path::Path::new(loc).exists();
+                if info_code_row(
+                    ui,
+                    "安装目录",
+                    if loc.is_empty() { None } else { Some(loc) },
+                    TEXT_SOFT,
+                    if loc_exists {
+                        Some(("打开", Icon::Folder))
+                    } else {
+                        None
+                    },
+                ) {
+                    util::open_folder(std::path::Path::new(loc));
+                }
+                ui.add_space(8.0);
+                let uninstall_str = app.uninstall_string.trim();
+                info_code_row(
+                    ui,
+                    "卸载命令",
+                    if uninstall_str.is_empty() {
+                        None
+                    } else {
+                        Some(app.uninstall_string.as_str())
+                    },
+                    TEXT_SOFT,
+                    None,
+                );
+                ui.add_space(8.0);
+                if !app.quiet_uninstall_string.trim().is_empty() {
+                    info_code_row(
+                        ui,
+                        "静默卸载",
+                        Some(app.quiet_uninstall_string.as_str()),
+                        TEXT_SOFT,
+                        None,
+                    );
+                    ui.add_space(8.0);
+                }
+                let key = app.uninstall_key_full();
+                info_code_row(ui, "注册表项", Some(key.as_str()), FAINT, None);
+            });
+        paint_top_highlight(ui.painter(), info_resp.response.rect, 14.0, 20);
+        ui.add_space(14.0);
+
+        // ----- 残留扫描 -----
+        self.scan_section_ui(ui, app, true);
+    }
+
+
+    pub(super) fn scan_section_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp, show_header: bool) {
+        if show_header {
+            section_header(
+                ui,
+                Icon::Radar,
+                CYAN,
+                "残留扫描",
+                Some("只读扫描 · 不会修改任何内容"),
+            );
+            ui.add_space(10.0);
+        }
+
+        // 后台任务进行中的提示
+        if let Some(job) = &self.job {
+            let progress = match &job.kind {
+                JobKind::Scan | JobKind::Clean => {
+                    Some((job.label.clone(), job.log.last().cloned()))
+                }
+                JobKind::Uninstall => Some((
+                    "正在等待卸载程序结束，完成后将自动扫描残留…".to_string(),
+                    job.log.last().cloned(),
+                )),
+                _ => None,
+            };
+            if let Some((label, last)) = progress {
+                egui::Frame::NONE
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, alpha(ACCENT, 95)))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::symmetric(16, 14))
+                    .shadow(SHADOW_CARD)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui::paint_glow(
+                                ui.painter(),
+                                ui.cursor().min + vec2(9.0, 9.0),
+                                26.0,
+                                ACCENT,
+                                0.22,
+                            );
+                            ui.add(egui::Spinner::new().size(18.0).color(ACCENT));
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 3.0;
+                                ui.label(bold(label, 13.5, ACCENT_LIGHT));
+                                if let Some(l) = last {
+                                    ui.add(
+                                        egui::Label::new(label_text(l, 11.5, MUTED))
+                                            .wrap()
+                                            .selectable(false),
+                                    );
+                                }
+                            });
+                        });
+                    });
+                return;
+            }
+        }
+
+        let has_result_for_app =
+            self.scanned && self.scan_app_id.as_deref() == Some(app.id.as_str());
+        if !has_result_for_app {
+            let empty_resp = egui::Frame::NONE
+                .fill(CARD_ALT)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(16))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui::paint_glow(
+                            ui.painter(),
+                            ui.cursor().min + vec2(20.0, 20.0),
+                            34.0,
+                            CYAN,
+                            0.18,
+                        );
+                        paint_icon_tile(ui, Icon::Radar, 40.0, CYAN);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.label(bold("尚未扫描该软件的残留", 14.0, TEXT));
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    "建议先点击「卸载软件」运行官方卸载程序，卸载完成后会自动扫描残留。也可以点击「仅扫描残留」以只读方式查看当前系统中与它相关的文件、注册表、服务和计划任务。",
+                                    12.8,
+                                    MUTED,
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        });
+                    });
+                });
+            paint_top_highlight(ui.painter(), empty_resp.response.rect, 14.0, 18);
+            ui.add_space(16.0);
+            return;
+        }
+
+        let total = self.items.len();
+        let checked_count = self.items.iter().filter(|i| i.checked).count();
+        let checked_bytes: u64 = self
+            .items
+            .iter()
+            .filter(|i| i.checked)
+            .map(|i| i.size)
+            .sum();
+        let all_bytes: u64 = self.items.iter().map(|i| i.size).sum();
+        let busy = self.job.is_some();
+
+        // 未发现残留
+        if total == 0 {
+            let ok_resp = egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, alpha(GREEN, 95)))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(16))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui::paint_glow(
+                            ui.painter(),
+                            ui.cursor().min + vec2(21.0, 21.0),
+                            36.0,
+                            GREEN,
+                            0.20,
+                        );
+                        paint_icon_tile(ui, Icon::CheckCircle, 42.0, GREEN);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.label(bold("未发现残留", 14.5, GREEN));
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    "扫描没有发现该软件遗留的文件、注册表项、服务或计划任务。系统可能已清理干净。",
+                                    12.8,
+                                    TEXT_SOFT,
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        });
+                    });
+                });
+            paint_top_highlight(ui.painter(), ok_resp.response.rect, 14.0, 22);
+            ui.add_space(10.0);
+            if small_action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
+                .clicked()
+            {
+                let a = app.clone();
+                self.start_scan(a);
+            }
+            ui.add_space(6.0);
+            let report = self
+                .last_report
+                .as_ref()
+                .filter(|(id, _)| id == &app.id)
+                .map(|(_, r)| r.clone());
+            if let Some(rep) = &report {
+                render_report(ui, rep);
+            }
+            ui.add_space(16.0);
+            return;
+        }
+
+        // ----- 概览卡片 -----
+        let mut do_quarantine = false;
+        let mut do_permanent = false;
+        let mut do_rescan = false;
+        let mut select_all = false;
+        let mut select_none = false;
+        let mut select_low = false;
+        let overview_resp = egui::Frame::NONE
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(6.0)
+            .inner_margin(Margin::same(16))
+            .shadow(SHADOW_CARD)
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                if show_header {
+                    ui.horizontal(|ui| {
+                        ui::paint_glow(
+                            ui.painter(),
+                            ui.cursor().min + vec2(19.0, 19.0),
+                            32.0,
+                            CYAN,
+                            0.18,
+                        );
+                        paint_icon_tile(ui, Icon::Radar, 38.0, CYAN);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.horizontal_wrapped(|ui| {
+                                ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                                ui.label(bold(format!("发现 {total} 项残留"), 15.5, TEXT));
+                                badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
+                                badge_icon(
+                                    ui,
+                                    &format!("已选约 {}", util::format_size(checked_bytes)),
+                                    ACCENT,
+                                    Icon::Box,
+                                );
+                                badge(ui, &format!("总计 {}", util::format_size(all_bytes)), MUTED);
+                            });
+                            ui.label(label_text(
+                                "默认勾选低风险精确匹配项；中高风险项请逐项确认后再勾选。",
+                                11.8,
+                                MUTED,
+                            ));
+                        });
+                    });
+                    ui.add_space(10.0);
+                } else {
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                        badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
+                        badge_icon(
+                            ui,
+                            &format!("已选约 {}", util::format_size(checked_bytes)),
+                            ACCENT,
+                            Icon::Box,
+                        );
+                        badge(ui, &format!("总计 {}", util::format_size(all_bytes)), MUTED);
+                    });
+                    ui.add_space(6.0);
+                    ui.label(label_text(
+                        "默认勾选低风险精确匹配项；中高风险项请逐项确认后再勾选。",
+                        11.8,
+                        MUTED,
+                    ));
+                    ui.add_space(8.0);
+                }
+                // 已选比例条
+                let ratio = if all_bytes > 0 {
+                    checked_bytes as f32 / all_bytes as f32
+                } else {
+                    checked_count as f32 / total.max(1) as f32
+                };
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    let pct_w = 44.0;
+                    let bar_w = (ui.available_width() - pct_w).max(60.0);
+                    let (bar_rect, bar_resp) =
+                        ui.allocate_exact_size(vec2(bar_w, 8.0), Sense::hover());
+                    paint_progress_bar(
+                        ui.painter(),
+                        bar_rect,
+                        ratio,
+                        CARD_ALT,
+                        ACCENT,
+                    );
+                    bar_resp.on_hover_text("已选残留占全部残留的空间比例");
+                    ui.add(
+                        egui::Label::new(bold(
+                            format!("{:.0}%", ratio.clamp(0.0, 1.0) * 100.0),
+                            11.8,
+                            ACCENT_LIGHT,
+                        ))
+                        .selectable(false),
+                    );
+                });
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                    if action_button(
+                        ui,
+                        Some(Icon::ShieldCheck),
+                        &format!("隔离并清理 ({checked_count})"),
+                        ButtonKind::Success,
+                        checked_count > 0 && !busy,
+                    )
+                    .on_hover_text("先备份到隔离区再从原位置移除，之后可在「隔离区管理」中还原")
+                    .clicked()
+                    {
+                        do_quarantine = true;
+                    }
+                    if action_button(
+                        ui,
+                        Some(Icon::Trash),
+                        &format!("永久删除 ({checked_count})"),
+                        ButtonKind::TintedDanger,
+                        checked_count > 0 && !busy,
+                    )
+                    .on_hover_text("直接永久删除所选残留，不保留备份，不可恢复")
+                    .clicked()
+                    {
+                        do_permanent = true;
+                    }
+                    if action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
+                        .clicked()
+                    {
+                        do_rescan = true;
+                    }
+                    let (sep_rect, _) =
+                        ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                    ui.painter().rect_filled(sep_rect, 0.5, BORDER);
+                    if text_button(ui, "全选", ACCENT_LIGHT).clicked() {
+                        select_all = true;
+                    }
+                    if text_button(ui, "全不选", MUTED).clicked() {
+                        select_none = true;
+                    }
+                    if text_button(ui, "仅低风险", ACCENT_LIGHT)
+                        .on_hover_text("只勾选低风险（精确匹配）的项目，取消勾选中高风险项目")
+                        .clicked()
+                    {
+                        select_low = true;
+                    }
+                });
+            });
+        paint_top_highlight(ui.painter(), overview_resp.response.rect, 14.0, 22);
+        if select_all {
+            for it in &mut self.items {
+                it.checked = true;
+            }
+        }
+        if select_none {
+            for it in &mut self.items {
+                it.checked = false;
+            }
+        }
+        if select_low {
+            for it in &mut self.items {
+                it.checked = it.risk == Risk::Low;
+            }
+        }
+        if do_quarantine {
+            self.request_clean(CleanMode::Quarantine);
+            return;
+        }
+        if do_permanent {
+            self.request_clean(CleanMode::Permanent);
+            return;
+        }
+        if do_rescan {
+            let a = app.clone();
+            self.start_scan(a);
+            return;
+        }
+        ui.add_space(10.0);
+
+        // 说明/提示
+        if !self.notes.is_empty() {
+            let notes = self.notes.clone();
+            let notes_resp = egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, alpha(ORANGE, 75)))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    for (i, n) in notes.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                            draw_icon(ui.painter(), r.center(), 14.0, Icon::Info, ORANGE, 1.6);
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    n,
+                                    12.0,
+                                    mix(ORANGE, Color32::WHITE, 0.28),
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        });
+                        if i + 1 < notes.len() {
+                            ui.add_space(2.0);
+                        }
+                    }
+                });
+            paint_top_highlight(ui.painter(), notes_resp.response.rect, 12.0, 16);
+            ui.add_space(10.0);
+        }
+
+        // 分组列表
+        let kinds = [
+            LeftoverKind::Directory,
+            LeftoverKind::File,
+            LeftoverKind::Shortcut,
+            LeftoverKind::RegistryKey,
+            LeftoverKind::RegistryValue,
+            LeftoverKind::Service,
+            LeftoverKind::Task,
+        ];
+        let mut toggled_group: Option<usize> = None;
+        for kind in kinds {
+            let indices: Vec<usize> = self
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, it)| it.kind == kind)
+                .map(|(i, _)| i)
+                .collect();
+            if indices.is_empty() {
+                continue;
+            }
+            let gi = kind.group_order() as usize;
+            let open = self.group_open[gi];
+            let color = kind_color(kind);
+            let group_checked = indices.iter().filter(|&&i| self.items[i].checked).count();
+            let group_bytes: u64 = indices.iter().map(|&i| self.items[i].size).sum();
+
+            // 分组标题（整行可点击展开 / 收起）
+            let full_w = ui.available_width();
+            let (hrect, hresp) = ui.allocate_exact_size(vec2(full_w, 46.0), Sense::click());
+            let hovered = hresp.hovered();
+            let hover_t = ui
+                .ctx()
+                .animate_bool_with_time(hresp.id.with("group_hover"), hovered, 0.12);
+            {
+                let p = ui.painter();
+                let fill = if open {
+                    mix(CARD, CARD_HOVER, hover_t * 0.7)
+                } else {
+                    mix(CARD, CARD_HOVER, hover_t)
+                };
+                let border = if open || hover_t > 0.05 {
+                    mix(BORDER, BORDER_STRONG, 0.4 + 0.6 * hover_t)
+                } else {
+                    BORDER
+                };
+                p.rect_filled(hrect, 12.0, fill);
+                p.rect_stroke(
+                    hrect,
+                    12.0,
+                    Stroke::new(1.0, border),
+                    StrokeKind::Inside,
+                );
+                paint_top_highlight(p, hrect, 12.0, if open { 24 } else { 14 });
+                if open {
+                    let bar = Rect::from_min_size(
+                        pos2(hrect.left() + 5.5, hrect.top() + 12.0),
+                        vec2(3.0, hrect.height() - 24.0),
+                    );
+                    paint_vgradient(p, bar, mix(color, Color32::WHITE, 0.30), color);
+                }
+                let cy = hrect.center().y;
+                draw_icon(
+                    p,
+                    pos2(hrect.left() + 19.0, cy),
+                    15.0,
+                    if open {
+                        Icon::ChevronDown
+                    } else {
+                        Icon::ChevronRight
+                    },
+                    if open || hovered { TEXT } else { MUTED },
+                    1.8,
+                );
+                let tile = Rect::from_min_size(pos2(hrect.left() + 35.0, cy - 12.0), vec2(24.0, 24.0));
+                if open {
+                    ui::paint_glow(p, tile.center(), 18.0, color, 0.22);
+                }
+                paint_icon_tile_rect(p, tile, kind_icon(kind), color);
+                let title_g = p.layout_no_wrap(
+                    kind.label().to_owned(),
+                    bold_font(13.3),
+                    Color32::PLACEHOLDER,
+                );
+                p.galley(
+                    pos2(tile.right() + 9.0, cy - title_g.size().y * 0.5),
+                    title_g,
+                    if open { TEXT } else { mix(TEXT_SOFT, TEXT, hover_t) },
+                );
+                let right_text = format!(
+                    "{group_checked}/{} 已选  ·  {}",
+                    indices.len(),
+                    util::format_size(group_bytes)
+                );
+                let rg = p.layout_no_wrap(
+                    right_text,
+                    FontId::proportional(11.8),
+                    Color32::PLACEHOLDER,
+                );
+                p.galley(
+                    pos2(hrect.right() - 14.0 - rg.size().x, cy - rg.size().y * 0.5),
+                    rg,
+                    if group_checked > 0 {
+                        mix(GREEN, Color32::WHITE, 0.18)
+                    } else {
+                        MUTED
+                    },
+                );
+            }
+            if hresp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+                toggled_group = Some(gi);
+            }
+            if open {
+                ui.add_space(6.0);
+                egui::Frame::NONE
+                    .fill(CARD_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(10))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 6.0;
+                        for &i in &indices {
+                            leftover_row(ui, &mut self.items[i]);
+                        }
+                    });
+            }
+            ui.add_space(10.0);
+        }
+        if let Some(gi) = toggled_group {
+            self.group_open[gi] = !self.group_open[gi];
+        }
+
+        // 清理报告
+        let report = self
+            .last_report
+            .as_ref()
+            .filter(|(id, _)| id == &app.id)
+            .map(|(_, r)| r.clone());
+        if let Some(rep) = &report {
+            render_report(ui, rep);
+        }
+        ui.add_space(16.0);
+    }
+}

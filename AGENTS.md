@@ -27,7 +27,11 @@ cargo run               # 调试运行（带控制台）
 build.rs              编译时嵌入 assets/deepclean.rc 与图标
 assets/icons/         应用图标（deepclean.ico + deepclean_64/128/256.png/.rgba）
 src/main.rs           入口：日志、panic 钩子、命令行模式、UAC 提权、启动 GUI
-src/app.rs            egui 界面主逻辑（顶栏/状态栏、软件列表、详情页、扫描结果、对话框、QA 截图模式）
+src/app/mod.rs         App 状态机、后台事件处理、eframe 入口（mod 入口，子模块：views/dialogs/widgets/qa）
+src/app/views.rs       主界面页面（顶栏、搜索框、列表、详情页、欢迎页、扫描区）
+src/app/dialogs.rs     弹窗（隔离区、扫描结果、更新、确认对话框、清理报告）
+src/app/widgets.rs     小组件与自绘行（列表行、步骤卡片、代码块、残留行等）
+src/app/qa.rs          QA 截图辅助与假数据
 src/ui.rs             调色板、字体、滚动条/控件样式、绘图辅助（图标绘制、按钮、徽章、卡片）
 src/icons.rs          从注册表 DisplayIcon / 安装目录 exe 提取软件图标并缓存为 egui 纹理
 src/apps.rs           Uninstall 注册表项枚举与 InstalledApp 构建
@@ -42,6 +46,7 @@ src/winutil.rs        Windows API 封装（UAC、消息框、DWM 材质背景等
 src/elevate.rs        启动时的提权提示窗口（自绘深色 Fluent 对话框）
 src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
 src/update.rs         应用自身更新：查询 GitHub Releases、下载并自我替换重启
+src/sha256.rs         极简 SHA-256（仅用于校验自动更新下载的 exe）
 ```
 
 ## 自动更新与发版
