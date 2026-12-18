@@ -3,6 +3,7 @@
 mod app;
 mod apps;
 mod clean;
+mod elevate;
 mod icons;
 mod log;
 mod model;
@@ -52,13 +53,19 @@ fn main() -> ExitCode {
         }
     }
 
-    // 非管理员：提示以管理员身份重启
+    // 非管理员：自绘深色对话框提示（可选提权重启 / 普通权限继续 / 退出）
     if !args.iter().any(|a| a == "--no-elevate") && !winutil::is_admin() {
-        let ans = winutil::confirm_box(
-            "DeepClean 需要管理员权限才能彻底清理系统级残留（Program Files、HKLM 注册表、服务、计划任务）。\n\n是否以管理员身份重新启动？\n\n选择“否”将以普通权限运行，部分清理可能失败。",
-        );
-        if ans && winutil::relaunch_elevated() {
-            return ExitCode::SUCCESS;
+        match elevate::run_prompt() {
+            elevate::Choice::Elevate => {
+                if winutil::relaunch_elevated() {
+                    return ExitCode::SUCCESS;
+                }
+                log::write("提权重启失败，以普通权限继续运行");
+            }
+            elevate::Choice::Continue => {
+                log::write("用户选择以普通权限继续运行");
+            }
+            elevate::Choice::Cancel => return ExitCode::SUCCESS,
         }
     }
 

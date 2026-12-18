@@ -5,9 +5,7 @@ use std::path::Path;
 use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
-use windows_sys::Win32::UI::WindowsAndMessaging::{
-    IDYES, MB_ICONERROR, MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
-};
+use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
 
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -32,10 +30,6 @@ fn message_box(text: &str, flags: u32) -> i32 {
 
 pub fn error_box(text: &str) {
     message_box(text, MB_OK | MB_ICONERROR);
-}
-
-pub fn confirm_box(text: &str) -> bool {
-    message_box(text, MB_YESNO | MB_ICONQUESTION) == IDYES
 }
 
 fn quote_arg(arg: &str) -> String {
