@@ -1175,10 +1175,13 @@ impl App {
             1.7,
         );
 
-        // 左右留出等宽边距，让输入文字（及占位提示）在输入框内真正居中。
+        // 左侧留图标位，右侧在有清除按钮时留白；文字左对齐
         let text_rect = Rect::from_min_max(
             pos2(rect.left() + 34.0, rect.top()),
-            pos2(rect.right() - 34.0, rect.bottom()),
+            pos2(
+                rect.right() - if has_text { 34.0 } else { 10.0 },
+                rect.bottom(),
+            ),
         );
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -1195,7 +1198,7 @@ impl App {
                 .hint_text(RichText::new("搜索名称 / 发布者 / 版本").size(13.0).color(FAINT))
                 .font(FontId::proportional(13.3))
                 .text_color(TEXT)
-                .align(Align2::CENTER_CENTER)
+                .align(Align2::LEFT_CENTER)
                 .desired_width(f32::INFINITY),
         );
 
@@ -1682,63 +1685,103 @@ impl App {
                         ACCENT,
                     ),
                 ];
-                ui.vertical_centered(|ui| {
-                    let gap = 12.0;
-                    let grid_w = (ui.available_width() - 4.0).min(840.0);
-                    let card_w = ((grid_w - gap) * 0.5).max(200.0);
-                    for row in 0..2 {
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = gap;
-                            for col in 0..2 {
-                                let i = row * 2 + col;
-                                let num = format!("0{}", i + 1);
-                                step_card(
-                                    ui, card_w, &num, steps[i].0, steps[i].1, steps[i].2,
-                                    steps[i].3,
-                                );
-                            }
-                        });
-                        if row == 0 {
-                            ui.add_space(gap);
-                        }
-                    }
-                });
+                // 2×2 步骤卡片 + 安全机制横条：统一网格宽度，随窗口缩放始终左右对齐
+                let gap = 12.0;
+                let grid_w = ui.available_width().min(840.0);
+                let grid_x = ui.cursor().min.x + ((ui.available_width() - grid_w) * 0.5).max(0.0);
+                let card_w = ((grid_w - gap) * 0.5).max(60.0);
+                let pad = 12.0;
+                let desc_w = (card_w - pad * 2.0).max(60.0);
+                let desc_h = steps
+                    .iter()
+                    .map(|s| {
+                        ui::layout_wrapped(
+                            ui.painter(),
+                            s.1,
+                            FontId::proportional(12.0),
+                            MUTED,
+                            desc_w,
+                        )
+                        .size()
+                        .y
+                    })
+                    .fold(0.0f32, f32::max);
+                let card_h = pad + 32.0 + 10.0 + desc_h + pad;
+                let (grid_rect, _) = ui.allocate_exact_size(
+                    vec2(ui.available_width(), card_h * 2.0 + gap),
+                    Sense::hover(),
+                );
+                for i in 0..4 {
+                    let col = i % 2;
+                    let row = i / 2;
+                    let x = grid_x + col as f32 * (card_w + gap);
+                    let y = grid_rect.top() + row as f32 * (card_h + gap);
+                    let rect = Rect::from_min_size(pos2(x, y), vec2(card_w, card_h));
+                    step_card(
+                        ui,
+                        rect,
+                        &format!("0{}", i + 1),
+                        steps[i].0,
+                        steps[i].1,
+                        steps[i].2,
+                        steps[i].3,
+                    );
+                }
                 ui.add_space(12.0);
 
-                // 安全机制横条（详情在悬停提示中）
-                ui.vertical_centered(|ui| {
-                    let w = (ui.available_width() - 4.0).min(840.0);
-                    egui::Frame::NONE
-                        .fill(CARD_ALT)
-                        .stroke(Stroke::new(1.0, BORDER))
-                        .corner_radius(6.0)
-                        .inner_margin(Margin::symmetric(14, 10))
-                        .shadow(SHADOW_CARD)
-                        .show(ui, |ui| {
-                            ui.set_width((w - 30.0).max(200.0));
-                            ui.horizontal(|ui| {
-                                paint_icon_tile(ui, Icon::ShieldCheck, 32.0, GREEN);
-                                ui.add_space(2.0);
-                                ui.vertical(|ui| {
-                                    ui.spacing_mut().item_spacing.y = 2.0;
-                                    ui.label(bold("安全机制", 13.2, GREEN));
-                                    ui.add(
-                                        egui::Label::new(label_text(
-                                            "系统关键路径与注册表容器始终受保护；隔离区备份可逐项还原，被占用的文件安排重启后删除。",
-                                            11.8,
-                                            MUTED,
-                                        ))
-                                        .wrap()
-                                        .selectable(false),
-                                    );
-                                });
-                            });
-                        })
-                        .response
-                        .on_hover_text(
-                            "系统关键路径（Windows、System32、Program Files 根目录、Desktop 等）与关键注册表容器（SOFTWARE、Classes、Run 键本身等）始终受保护，不会被删除。\n隔离区位于 %LOCALAPPDATA%\\DeepClean\\Quarantine，每个备份附带 manifest.json 清单，可逐项还原；被占用的文件会安排在下次重启后删除，并在清理报告中标注。",
-                        );
-                });
+                // 安全机制横条（与上方网格同宽对齐，详情在悬停提示中）
+                {
+                    let pad_x = 14.0;
+                    let pad_y = 10.0;
+                    let text_w = (grid_w - pad_x * 2.0 - 32.0 - 12.0).max(60.0);
+                    let title_g = ui.painter().layout_no_wrap(
+                        "安全机制".to_owned(),
+                        bold_font(13.2),
+                        GREEN,
+                    );
+                    let desc_g = ui::layout_wrapped(
+                        ui.painter(),
+                        "系统关键路径与注册表容器始终受保护；隔离区备份可逐项还原，被占用的文件安排重启后删除。",
+                        FontId::proportional(11.8),
+                        MUTED,
+                        text_w,
+                    );
+                    let text_h = title_g.size().y + 3.0 + desc_g.size().y;
+                    let bar_h = text_h.max(32.0) + pad_y * 2.0;
+                    let (bar_area, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), bar_h),
+                        Sense::hover(),
+                    );
+                    let rect = Rect::from_min_size(
+                        pos2(grid_x, bar_area.top()),
+                        vec2(grid_w, bar_h),
+                    );
+                    let resp = ui.interact(
+                        rect,
+                        ui.scope_id().with("welcome_safety_bar"),
+                        Sense::hover(),
+                    );
+                    let p = ui.painter();
+                    p.rect_filled(rect, 6.0, CARD_ALT);
+                    p.rect_stroke(
+                        rect,
+                        6.0,
+                        Stroke::new(1.0, BORDER),
+                        StrokeKind::Inside,
+                    );
+                    let tile_rect = Rect::from_min_size(
+                        pos2(rect.left() + pad_x, rect.center().y - 16.0),
+                        vec2(32.0, 32.0),
+                    );
+                    paint_icon_tile_rect(p, tile_rect, Icon::ShieldCheck, GREEN);
+                    let tx = tile_rect.right() + 12.0;
+                    let ty = rect.center().y - text_h * 0.5;
+                    p.galley(pos2(tx, ty), title_g.clone(), GREEN);
+                    p.galley(pos2(tx, ty + title_g.size().y + 3.0), desc_g, MUTED);
+                    resp.on_hover_text(
+                        "系统关键路径（Windows、System32、Program Files 根目录、Desktop 等）与关键注册表容器（SOFTWARE、Classes、Run 键本身等）始终受保护，不会被删除。\n隔离区位于 %LOCALAPPDATA%\\DeepClean\\Quarantine，每个备份附带 manifest.json 清单，可逐项还原；被占用的文件会安排在下次重启后删除，并在清理报告中标注。",
+                    );
+                }
                 ui.add_space(8.0);
             });
     }
@@ -3453,57 +3496,69 @@ fn app_row(
         .on_hover_text(tip)
 }
 
-/// 欢迎页的步骤卡片。
+/// 欢迎页的步骤卡片（按精确矩形自绘，保证 2×2 网格与下方横条左右对齐）。
 fn step_card(
     ui: &mut egui::Ui,
-    width: f32,
+    rect: Rect,
     num: &str,
     title: &str,
     desc: &str,
     icon: Icon,
     color: Color32,
 ) {
-    let resp = egui::Frame::NONE
-        .fill(CARD)
-        .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(6.0)
-        .inner_margin(Margin::same(12))
-        .shadow(SHADOW_CARD)
-        .show(ui, |ui| {
-            ui.vertical(|ui| {
-                ui.set_width((width - 24.0).max(160.0));
-                ui.set_min_height(100.0);
-                ui.horizontal(|ui| {
-                    paint_icon_tile(ui, icon, 32.0, color);
-                    ui.add_space(2.0);
-                    ui.vertical(|ui| {
-                        ui.spacing_mut().item_spacing.y = 3.0;
-                        ui.horizontal(|ui| {
-                            ui.spacing_mut().item_spacing.x = 7.0;
-                            badge(ui, num, color);
-                            ui.label(bold(title, 14.5, TEXT));
-                        });
-                        ui.label(label_text(
-                            match icon {
-                                Icon::Apps => "从左侧列表开始",
-                                Icon::Bolt => "官方卸载 / 强制卸载",
-                                Icon::Radar => "卸载后自动扫描",
-                                _ => "隔离可还原 · 永久删除需确认",
-                            },
-                            11.3,
-                            FAINT,
-                        ));
-                    });
-                });
-                ui.add_space(6.0);
-                ui.add(
-                    egui::Label::new(label_text(desc, 12.0, MUTED))
-                        .wrap()
-                        .selectable(false),
-                );
-            });
-        });
-    paint_top_highlight(ui.painter(), resp.response.rect, 12.0, 22);
+    let p = ui.painter();
+    p.rect_filled(rect, 6.0, CARD);
+    p.rect_stroke(rect, 6.0, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    let pad = 12.0;
+    let tile = 32.0;
+    let tile_rect = Rect::from_min_size(
+        pos2(rect.left() + pad, rect.top() + pad),
+        vec2(tile, tile),
+    );
+    paint_icon_tile_rect(p, tile_rect, icon, color);
+    let text_left = tile_rect.right() + 10.0;
+    let num_g = p.layout_no_wrap(num.to_owned(), bold_font(11.0), color);
+    let title_g = p.layout_no_wrap(title.to_owned(), bold_font(14.5), TEXT);
+    let badge_rect = Rect::from_min_size(
+        pos2(text_left, tile_rect.top() + 1.0),
+        vec2(num_g.size().x + 14.0, 21.0),
+    );
+    p.rect_filled(badge_rect, 4.0, alpha(color, 20));
+    p.rect_stroke(
+        badge_rect,
+        4.0,
+        Stroke::new(1.0, alpha(color, 62)),
+        StrokeKind::Inside,
+    );
+    p.galley(
+        pos2(
+            badge_rect.center().x - num_g.size().x * 0.5,
+            badge_rect.center().y - num_g.size().y * 0.5,
+        ),
+        num_g,
+        color,
+    );
+    let title_pos = pos2(badge_rect.right() + 8.0, tile_rect.top() + 2.0);
+    p.galley(title_pos, title_g.clone(), TEXT);
+    let sub = match icon {
+        Icon::Apps => "从左侧列表开始",
+        Icon::Bolt => "官方卸载 / 强制卸载",
+        Icon::Radar => "卸载后自动扫描",
+        _ => "隔离可还原 · 永久删除需确认",
+    };
+    let sub_g = p.layout_no_wrap(sub.to_owned(), FontId::proportional(11.3), FAINT);
+    p.galley(
+        pos2(text_left, title_pos.y + title_g.size().y + 4.0),
+        sub_g,
+        FAINT,
+    );
+    let desc_w = (rect.width() - pad * 2.0).max(60.0);
+    let desc_g = ui::layout_wrapped(p, desc, FontId::proportional(12.0), MUTED, desc_w);
+    p.galley(
+        pos2(rect.left() + pad, rect.top() + pad + tile + 10.0),
+        desc_g,
+        MUTED,
+    );
 }
 
 /// 卡片标题：图标块 + 标题 + 可选说明。
