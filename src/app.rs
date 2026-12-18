@@ -2734,38 +2734,16 @@ impl App {
             self.scan_popup = false;
             return;
         };
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.scan_popup = false;
-            return;
-        }
 
-        // 半透明遮罩，拦截对底层界面的点击；点击空白处即关闭弹窗，
-        // 避免用户以为界面卡死（找不到关闭按钮时点哪里都没反应）。
+        // 用 egui 自带的 Modal（遮罩与内容同层）：
+        // 之前用 Area + Window 两个 Foreground 层，只要点到遮罩，遮罩就会被提到窗口上面，
+        // 之后窗口里的按钮就再也点不动（第二次卸载“卡住”的根因）。
         let screen = ctx.content_rect();
-        let backdrop = egui::Area::new(egui::Id::unique("deepclean_scan_popup_backdrop"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(screen.min)
-            .show(ctx, |ui| {
-                let resp = ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(
-                    screen,
-                    0.0,
-                    Color32::from_rgba_unmultiplied(0, 0, 0, 150),
-                );
-                resp
-            });
-        let backdrop_clicked = backdrop.inner.clicked();
-
         let max_h = (screen.height() * 0.84).max(340.0);
         let count = self.items.len();
         let mut close = false;
-        let resp = egui::Window::new("scan_popup")
-            .id(egui::Id::unique("deepclean_scan_popup"))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        let modal = egui::Modal::new(egui::Id::unique("deepclean_scan_popup"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
                     .fill(Color32::from_rgb(26, 26, 27))
@@ -2820,11 +2798,11 @@ impl App {
                         self.scan_section_ui(ui, &app, false);
                     });
             });
-        let _ = resp;
-        if close || backdrop_clicked || self.dialog.is_some() {
+        let dismissed = modal.should_close();
+        if close || dismissed || self.dialog.is_some() {
             self.scan_popup = false;
             log::write(&format!(
-                "关闭残留扫描窗口（close={close} backdrop={backdrop_clicked} dialog={}）",
+                "关闭残留扫描窗口（close={close} dismissed={dismissed} dialog={}）",
                 self.dialog.is_some()
             ));
         }
@@ -2838,24 +2816,6 @@ impl App {
         let Some(dialog) = self.dialog.clone() else {
             return;
         };
-        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.dialog = None;
-            return;
-        }
-
-        // 半透明遮罩：位于最前层，拦截对底层界面的点击
-        let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::unique("deepclean_dialog_backdrop"))
-            .order(egui::Order::Foreground)
-            .fixed_pos(screen.min)
-            .show(ctx, |ui| {
-                ui.allocate_rect(screen, Sense::click());
-                ui.painter().rect_filled(
-                    screen,
-                    0.0,
-                    Color32::from_rgba_unmultiplied(0, 0, 0, 150),
-                );
-            });
 
         let dialog_key = match &dialog {
             Dialog::Uninstall { force: false, .. } => "uninstall",
@@ -2871,13 +2831,10 @@ impl App {
             Dialog::Restore { .. } => "restore",
             Dialog::Purge { .. } => "purge",
         };
-        let resp = egui::Window::new("dialog")
-            .id(egui::Id::unique(("deepclean_dialog", dialog_key)))
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .order(egui::Order::Foreground)
-            .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
+        // 同扫描弹窗：遮罩与内容必须在同一层，否则点到遮罩后遮罩会跑到窗口上面，
+        // 对话框就再也点不动了。
+        let modal = egui::Modal::new(egui::Id::unique(("deepclean_dialog", dialog_key)))
+            .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
                     .fill(Color32::from_rgb(26, 26, 27))
@@ -2892,7 +2849,13 @@ impl App {
                 ui.style_mut().interaction.selectable_labels = false;
                 self.dialog_body(ui, &dialog)
             });
-        let outcome = resp.and_then(|r| r.inner).unwrap_or_default();
+        let dismissed = modal.should_close();
+        let outcome = modal.inner;
+        if dismissed && !outcome.confirm {
+            log::write("对话框：点空白处或 Esc 取消");
+            self.dialog = None;
+            return;
+        }
         if outcome.cancel || !outcome.confirm {
             if outcome.cancel {
                 log::write("对话框：用户取消");
