@@ -829,7 +829,7 @@ pub fn action_button(
     kind: ButtonKind,
     enabled: bool,
 ) -> Response {
-    button_impl(ui, icon, text, kind, enabled, 34.0, 13.3, 14.0)
+    button_impl(ui, icon, text, kind, enabled, 34.0, 14.0, 14.0)
 }
 
 pub fn small_action_button(
@@ -839,7 +839,7 @@ pub fn small_action_button(
     kind: ButtonKind,
     enabled: bool,
 ) -> Response {
-    button_impl(ui, icon, text, kind, enabled, 28.0, 12.3, 10.0)
+    button_impl(ui, icon, text, kind, enabled, 28.0, 12.5, 10.0)
 }
 
 fn button_impl(
@@ -853,9 +853,14 @@ fn button_impl(
     pad_x: f32,
 ) -> Response {
     let pal = button_palette(kind);
+    // 把字号对齐到整数物理像素：egui 按 fon_size * ppp 缩放轮廓，
+    // 带小数的物理尺寸会让汉字密集笔画发糊（如「管」的竹字头）。
+    let ppp = ui.painter().pixels_per_point();
+    let phys = (font_size * ppp).round().max(1.0);
+    let font = FontId::proportional(phys / ppp);
     let galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), FontId::proportional(font_size), Color32::PLACEHOLDER);
+        .layout_no_wrap(text.to_owned(), font, Color32::PLACEHOLDER);
     let icon_size = if icon.is_some() {
         (font_size + 1.5).min(15.0)
     } else {
@@ -938,6 +943,8 @@ fn button_impl(
         x += icon_size + gap;
     }
     let text_pos = pos2(x, rect.center().y - galley.size().y * 0.5);
+    let snap = |v: f32| (v * ppp).round() / ppp;
+    let text_pos = pos2(snap(text_pos.x), snap(text_pos.y));
     painter.galley(text_pos, galley, fg);
 
     if enabled {

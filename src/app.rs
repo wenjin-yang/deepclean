@@ -39,7 +39,7 @@ use crate::{apps, quarantine, util, winutil};
 // ---------------------------------------------------------------------------
 
 pub fn run() -> Result<(), String> {
-    let mut size = [1340.0_f32, 860.0];
+    let mut size = [1140.0_f32, 740.0];
     if let Ok(s) = std::env::var("DEEPCLEAN_QA_SIZE")
         && let Some((w, h)) = s.split_once('x')
             && let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>()) {
