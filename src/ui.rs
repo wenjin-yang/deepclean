@@ -19,48 +19,52 @@ use crate::model::{LeftoverKind, Risk};
 // 配色
 // ---------------------------------------------------------------------------
 
-pub const BG_MAIN: Color32 = Color32::from_rgb(18, 18, 19);
-/// 主区域背景（素色，与 BG_MAIN 一致）。
-pub const BG_MAIN_TOP: Color32 = Color32::from_rgb(20, 20, 21);
-pub const BG_MAIN_BOTTOM: Color32 = Color32::from_rgb(16, 16, 17);
-pub const BG_SIDEBAR: Color32 = Color32::from_rgb(22, 22, 23);
-/// 侧栏背景（素色）。
-pub const BG_SIDEBAR_TOP: Color32 = Color32::from_rgb(23, 23, 24);
-pub const BG_SIDEBAR_BOTTOM: Color32 = Color32::from_rgb(22, 22, 23);
-pub const BG_TOP: Color32 = Color32::from_rgb(24, 24, 25);
-/// 顶栏背景（素色）。
-pub const BG_TOP_HI: Color32 = Color32::from_rgb(24, 24, 25);
-pub const BG_STATUS: Color32 = Color32::from_rgb(20, 20, 21);
-pub const BG_STATUS_HI: Color32 = Color32::from_rgb(20, 20, 21);
-pub const CARD: Color32 = Color32::from_rgb(27, 27, 28);
-pub const CARD_ALT: Color32 = Color32::from_rgb(24, 24, 25);
-pub const CARD_HOVER: Color32 = Color32::from_rgb(36, 36, 38);
-pub const CARD_SELECTED: Color32 = Color32::from_rgb(40, 40, 43);
-pub const INPUT_BG: Color32 = Color32::from_rgb(20, 20, 21);
-pub const BORDER: Color32 = Color32::from_rgb(45, 45, 48);
-pub const BORDER_STRONG: Color32 = Color32::from_rgb(64, 64, 68);
-pub const TEXT: Color32 = Color32::from_rgb(226, 226, 229);
-pub const TEXT_SOFT: Color32 = Color32::from_rgb(194, 194, 198);
-pub const MUTED: Color32 = Color32::from_rgb(146, 146, 151);
-pub const FAINT: Color32 = Color32::from_rgb(104, 104, 109);
+// Windows 11 Fluent / WinUI 深色调色板：中性深灰分层 + 蓝色系统强调色，
+// 平面卡片、1px 细描边、4~8px 小圆角。
+pub const BG_MAIN: Color32 = Color32::from_rgb(32, 32, 32);
+/// 主区域背景（平面）。
+pub const BG_MAIN_TOP: Color32 = BG_MAIN;
+pub const BG_MAIN_BOTTOM: Color32 = BG_MAIN;
+pub const BG_SIDEBAR: Color32 = Color32::from_rgb(28, 28, 28);
+/// 侧栏背景（平面）。
+pub const BG_SIDEBAR_TOP: Color32 = BG_SIDEBAR;
+pub const BG_SIDEBAR_BOTTOM: Color32 = BG_SIDEBAR;
+pub const BG_TOP: Color32 = Color32::from_rgb(28, 28, 28);
+/// 顶栏背景（平面）。
+pub const BG_TOP_HI: Color32 = BG_TOP;
+pub const BG_STATUS: Color32 = Color32::from_rgb(28, 28, 28);
+pub const BG_STATUS_HI: Color32 = BG_STATUS;
+pub const CARD: Color32 = Color32::from_rgb(40, 40, 40);
+pub const CARD_ALT: Color32 = Color32::from_rgb(36, 36, 36);
+pub const CARD_HOVER: Color32 = Color32::from_rgb(48, 48, 48);
+pub const CARD_SELECTED: Color32 = Color32::from_rgb(52, 52, 52);
+pub const INPUT_BG: Color32 = Color32::from_rgb(44, 44, 44);
+pub const BORDER: Color32 = Color32::from_rgb(58, 58, 58);
+pub const BORDER_STRONG: Color32 = Color32::from_rgb(78, 78, 78);
+pub const TEXT: Color32 = Color32::from_rgb(255, 255, 255);
+pub const TEXT_SOFT: Color32 = Color32::from_rgb(222, 222, 222);
+pub const MUTED: Color32 = Color32::from_rgb(170, 170, 170);
+pub const FAINT: Color32 = Color32::from_rgb(128, 128, 128);
 
-/// 低饱和的钢灰色强调色。
-pub const ACCENT: Color32 = Color32::from_rgb(146, 156, 168);
-pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(178, 186, 196);
-pub const ACCENT_DARK: Color32 = Color32::from_rgb(116, 126, 138);
-/// 语义色统一压暗、去饱和，仅用于表达状态。
-pub const CYAN: Color32 = Color32::from_rgb(134, 146, 154);
-pub const VIOLET: Color32 = Color32::from_rgb(144, 142, 152);
-pub const GREEN: Color32 = Color32::from_rgb(116, 156, 130);
-pub const ORANGE: Color32 = Color32::from_rgb(178, 150, 112);
-pub const RED: Color32 = Color32::from_rgb(184, 110, 110);
+/// Windows 系统强调色（深色主题的亮蓝）。
+pub const ACCENT: Color32 = Color32::from_rgb(96, 205, 255);
+pub const ACCENT_LIGHT: Color32 = Color32::from_rgb(140, 220, 255);
+pub const ACCENT_DARK: Color32 = Color32::from_rgb(0, 120, 212);
+/// 强调色填充上的前景色（Win11 强调按钮用深色文字）。
+pub const ON_ACCENT: Color32 = Color32::from_rgb(0, 20, 30);
+/// 语义色：仅用于状态本身，采用 Win11 系统色。
+pub const CYAN: Color32 = ACCENT;
+pub const VIOLET: Color32 = Color32::from_rgb(170, 170, 180);
+pub const GREEN: Color32 = Color32::from_rgb(108, 203, 95);
+pub const ORANGE: Color32 = Color32::from_rgb(242, 180, 74);
+pub const RED: Color32 = Color32::from_rgb(240, 110, 120);
 
-/// 卡片投影（极轻）。
+/// 卡片无投影（Win11 平面分层）。
 pub const SHADOW_CARD: Shadow = Shadow {
-    offset: [0, 1],
-    blur: 2,
+    offset: [0, 0],
+    blur: 0,
     spread: 0,
-    color: Color32::from_black_alpha(36),
+    color: Color32::from_black_alpha(0),
 };
 
 /// 悬浮元素（对话框、窗口）的投影。
@@ -136,7 +140,16 @@ pub fn setup_fonts(ctx: &egui::Context) {
         .unwrap_or_else(|| std::path::PathBuf::from("C:\\Windows"));
     let fonts_dir = windir.join("Fonts");
 
-    // 常规字重：微软雅黑；作为比例字体的首选，让中英文风格统一。
+    // Windows 原生西文字体：Segoe UI（拉丁字符优先），中文回退到微软雅黑。
+    let segoe = ["segoeui.ttf", "SegUIVar.ttf"]
+        .iter()
+        .map(|n| fonts_dir.join(n))
+        .find(|p| p.is_file());
+    if let Some(path) = &segoe
+        && let Ok(bytes) = std::fs::read(path) {
+            let data = egui::FontData::from_owned(bytes);
+            fonts.font_data.insert("segoe".to_owned(), Arc::new(data));
+        }
     let regular = ["msyh.ttc", "Deng.ttf", "simhei.ttf", "simsun.ttc"]
         .iter()
         .map(|n| fonts_dir.join(n))
@@ -145,21 +158,33 @@ pub fn setup_fonts(ctx: &egui::Context) {
         && let Ok(bytes) = std::fs::read(path) {
             let data = egui::FontData::from_owned(bytes);
             fonts.font_data.insert("cjk".to_owned(), Arc::new(data));
-            fonts
-                .families
-                .entry(FontFamily::Proportional)
-                .or_default()
-                .insert(0, "cjk".to_owned());
+            crate::log::write(&format!("已加载界面字体: {}", path.display()));
+        }
+    {
+        let prop = fonts
+            .families
+            .entry(FontFamily::Proportional)
+            .or_default();
+        if fonts.font_data.contains_key("segoe") {
+            prop.insert(0, "segoe".to_owned());
+        }
+        if fonts.font_data.contains_key("cjk") {
+            prop.push("cjk".to_owned());
             fonts
                 .families
                 .entry(FontFamily::Monospace)
                 .or_default()
                 .push("cjk".to_owned());
-            crate::log::write(&format!("已加载界面字体: {}", path.display()));
         }
+    }
 
-    // 粗体字重：微软雅黑 Bold，单独作为 "bold" 字体族使用。
+    // 粗体字重：Segoe UI Bold（西文）+ 微软雅黑 Bold（中文）。
     let mut bold_family_fonts: Vec<String> = Vec::new();
+    if let Ok(bytes) = std::fs::read(fonts_dir.join("segoeuib.ttf")) {
+        let data = egui::FontData::from_owned(bytes);
+        fonts.font_data.insert("segoe_bold".to_owned(), Arc::new(data));
+        bold_family_fonts.push("segoe_bold".to_owned());
+    }
     if let Ok(bytes) = std::fs::read(fonts_dir.join("msyhbd.ttc")) {
         let data = egui::FontData::from_owned(bytes);
         fonts.font_data.insert("cjk_bold".to_owned(), Arc::new(data));
@@ -181,13 +206,13 @@ pub fn setup_style(ctx: &egui::Context) {
     ctx.set_theme(egui::ThemePreference::Dark);
     let mut v = egui::Visuals::dark();
     v.panel_fill = BG_MAIN;
-    v.window_fill = Color32::from_rgb(28, 28, 29);
+    v.window_fill = Color32::from_rgb(43, 43, 43);
     v.extreme_bg_color = INPUT_BG;
     v.text_edit_bg_color = Some(INPUT_BG);
     v.faint_bg_color = CARD_ALT;
     v.window_stroke = Stroke::new(1.0, BORDER_STRONG);
-    v.window_corner_radius = 10.0.into();
-    v.menu_corner_radius = 8.0.into();
+    v.window_corner_radius = 8.0.into();
+    v.menu_corner_radius = 6.0.into();
     v.window_shadow = Shadow {
         offset: [0, 8],
         blur: 24,
@@ -204,40 +229,40 @@ pub fn setup_style(ctx: &egui::Context) {
     v.hyperlink_color = ACCENT_LIGHT;
     v.warn_fg_color = ORANGE;
     v.error_fg_color = RED;
-    v.selection.bg_fill = alpha(ACCENT, 70);
-    v.selection.stroke = Stroke::new(1.0, Color32::from_rgb(226, 226, 229));
+    v.selection.bg_fill = alpha(ACCENT, 90);
+    v.selection.stroke = Stroke::new(1.0, ACCENT_LIGHT);
     v.widgets.noninteractive.bg_fill = CARD;
     v.widgets.noninteractive.weak_bg_fill = CARD;
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, BORDER);
     v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.inactive.bg_fill = Color32::from_rgb(38, 38, 40);
-    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(38, 38, 40);
-    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
+    v.widgets.inactive.bg_fill = Color32::from_rgb(46, 46, 46);
+    v.widgets.inactive.weak_bg_fill = Color32::from_rgb(46, 46, 46);
+    v.widgets.inactive.bg_stroke = Stroke::new(1.0, BORDER);
     v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.hovered.bg_fill = Color32::from_rgb(48, 48, 51);
-    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(48, 48, 51);
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_rgb(88, 88, 93));
+    v.widgets.hovered.bg_fill = Color32::from_rgb(56, 56, 56);
+    v.widgets.hovered.weak_bg_fill = Color32::from_rgb(56, 56, 56);
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
     v.widgets.hovered.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.active.bg_fill = Color32::from_rgb(56, 56, 60);
-    v.widgets.active.weak_bg_fill = Color32::from_rgb(56, 56, 60);
+    v.widgets.active.bg_fill = Color32::from_rgb(40, 40, 40);
+    v.widgets.active.weak_bg_fill = Color32::from_rgb(40, 40, 40);
     v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
-    v.widgets.active.fg_stroke = Stroke::new(1.0, Color32::WHITE);
+    v.widgets.active.fg_stroke = Stroke::new(1.0, TEXT);
     v.widgets.open.bg_fill = CARD_HOVER;
     v.widgets.open.weak_bg_fill = CARD_HOVER;
     v.widgets.open.bg_stroke = Stroke::new(1.0, BORDER_STRONG);
     v.widgets.open.fg_stroke = Stroke::new(1.0, TEXT);
-    v.widgets.inactive.corner_radius = 6.0.into();
-    v.widgets.hovered.corner_radius = 6.0.into();
-    v.widgets.active.corner_radius = 6.0.into();
-    v.widgets.open.corner_radius = 6.0.into();
+    v.widgets.inactive.corner_radius = 4.0.into();
+    v.widgets.hovered.corner_radius = 4.0.into();
+    v.widgets.active.corner_radius = 4.0.into();
+    v.widgets.open.corner_radius = 4.0.into();
     v.interact_cursor = Some(CursorIcon::PointingHand);
     ctx.set_visuals_of(egui::Theme::Dark, v);
 
     ctx.all_styles_mut(|style| {
         style.spacing.item_spacing = vec2(8.0, 6.0);
-        style.spacing.button_padding = vec2(12.0, 6.0);
+        style.spacing.button_padding = vec2(12.0, 5.0);
         style.spacing.interact_size.y = 28.0;
-        style.spacing.window_margin = Margin::same(16);
+        style.spacing.window_margin = Margin::same(14);
         style.spacing.indent = 16.0;
         // 浮动滚动条：平时隐藏，悬停时以柔和的浅色细条出现，避免深色描边药丸。
         let mut scroll = egui::style::ScrollStyle::floating();
@@ -255,13 +280,13 @@ pub fn setup_style(ctx: &egui::Context) {
         style.spacing.scroll = scroll;
         style
             .text_styles
-            .insert(egui::TextStyle::Heading, bold_font(22.0));
+            .insert(egui::TextStyle::Heading, bold_font(20.0));
         style
             .text_styles
-            .insert(egui::TextStyle::Body, FontId::proportional(14.0));
+            .insert(egui::TextStyle::Body, FontId::proportional(13.5));
         style
             .text_styles
-            .insert(egui::TextStyle::Button, bold_font(13.5));
+            .insert(egui::TextStyle::Button, FontId::proportional(13.5));
         style
             .text_styles
             .insert(egui::TextStyle::Small, FontId::proportional(11.5));
@@ -659,7 +684,7 @@ pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: 
     }
 }
 
-/// 带柔和底色的小图标方块。
+/// 小图标方块（Win11 扁平：中性底色 + 细描边）。
 pub fn paint_icon_tile(ui: &mut Ui, icon: Icon, tile: f32, color: Color32) -> Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(tile, tile), Sense::hover());
     paint_icon_tile_rect(ui.painter(), rect, icon, color);
@@ -667,12 +692,12 @@ pub fn paint_icon_tile(ui: &mut Ui, icon: Icon, tile: f32, color: Color32) -> Re
 }
 
 pub fn paint_icon_tile_rect(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
-    let radius = (rect.width() * 0.30).min(10.0);
-    painter.rect_filled(rect, radius, alpha(color, 18));
+    let radius = (rect.width() * 0.16).clamp(3.0, 6.0);
+    painter.rect_filled(rect, radius, alpha(Color32::WHITE, 8));
     painter.rect_stroke(
         rect,
         radius,
-        Stroke::new(1.0, alpha(color, 40)),
+        Stroke::new(1.0, BORDER),
         StrokeKind::Inside,
     );
     let size = rect.width() * 0.52;
@@ -714,74 +739,75 @@ struct ButtonPalette {
 
 fn button_palette(kind: ButtonKind) -> ButtonPalette {
     match kind {
+        // Win11 标准强调按钮：亮蓝填充 + 深色文字。
         ButtonKind::Primary => ButtonPalette {
-            fill: Color32::from_rgb(74, 86, 99),
-            hover: Color32::from_rgb(88, 101, 115),
-            pressed: Color32::from_rgb(62, 73, 85),
+            fill: ACCENT,
+            hover: ACCENT_LIGHT,
+            pressed: ACCENT_DARK,
+            text: ON_ACCENT,
+            border: alpha(Color32::WHITE, 26),
+            glow: None,
+            highlight: false,
+        },
+        ButtonKind::Success => ButtonPalette {
+            fill: mix(CARD, GREEN, 0.16),
+            hover: mix(CARD, GREEN, 0.26),
+            pressed: mix(CARD, GREEN, 0.10),
+            text: GREEN,
+            border: alpha(GREEN, 90),
+            glow: None,
+            highlight: false,
+        },
+        ButtonKind::Danger => ButtonPalette {
+            fill: Color32::from_rgb(196, 43, 28),
+            hover: Color32::from_rgb(220, 58, 42),
+            pressed: Color32::from_rgb(170, 36, 24),
             text: Color32::WHITE,
             border: alpha(Color32::WHITE, 24),
             glow: None,
             highlight: false,
         },
-        ButtonKind::Success => ButtonPalette {
-            fill: Color32::from_rgb(72, 102, 84),
-            hover: Color32::from_rgb(84, 117, 97),
-            pressed: Color32::from_rgb(61, 88, 72),
-            text: Color32::WHITE,
-            border: alpha(Color32::WHITE, 22),
-            glow: None,
-            highlight: false,
-        },
-        ButtonKind::Danger => ButtonPalette {
-            fill: Color32::from_rgb(132, 74, 74),
-            hover: Color32::from_rgb(150, 84, 84),
-            pressed: Color32::from_rgb(114, 63, 63),
-            text: Color32::WHITE,
-            border: alpha(Color32::WHITE, 22),
-            glow: None,
-            highlight: false,
-        },
         ButtonKind::TintedDanger => ButtonPalette {
-            fill: Color32::from_rgb(42, 32, 32),
-            hover: Color32::from_rgb(55, 39, 39),
-            pressed: Color32::from_rgb(36, 27, 27),
-            text: Color32::from_rgb(200, 142, 142),
-            border: alpha(RED, 70),
+            fill: mix(CARD, RED, 0.10),
+            hover: mix(CARD, RED, 0.20),
+            pressed: mix(CARD, RED, 0.06),
+            text: mix(RED, Color32::WHITE, 0.30),
+            border: alpha(RED, 84),
             glow: None,
             highlight: false,
         },
         ButtonKind::Warning => ButtonPalette {
-            fill: Color32::from_rgb(42, 37, 31),
-            hover: Color32::from_rgb(54, 47, 39),
-            pressed: Color32::from_rgb(36, 32, 27),
+            fill: mix(CARD, ORANGE, 0.12),
+            hover: mix(CARD, ORANGE, 0.22),
+            pressed: mix(CARD, ORANGE, 0.08),
             text: ORANGE,
-            border: alpha(ORANGE, 70),
+            border: alpha(ORANGE, 88),
             glow: None,
             highlight: false,
         },
         ButtonKind::Neutral => ButtonPalette {
-            fill: Color32::from_rgb(40, 40, 42),
-            hover: Color32::from_rgb(50, 50, 53),
-            pressed: Color32::from_rgb(34, 34, 36),
+            fill: Color32::from_rgb(46, 46, 46),
+            hover: Color32::from_rgb(56, 56, 56),
+            pressed: Color32::from_rgb(38, 38, 38),
             text: TEXT,
             border: BORDER_STRONG,
             glow: None,
             highlight: false,
         },
         ButtonKind::AccentTinted => ButtonPalette {
-            fill: Color32::from_rgb(44, 48, 53),
-            hover: Color32::from_rgb(54, 59, 65),
-            pressed: Color32::from_rgb(38, 42, 46),
+            fill: mix(CARD, ACCENT, 0.10),
+            hover: mix(CARD, ACCENT, 0.20),
+            pressed: mix(CARD, ACCENT, 0.06),
             text: ACCENT_LIGHT,
-            border: alpha(ACCENT, 70),
+            border: alpha(ACCENT, 84),
             glow: None,
             highlight: false,
         },
         ButtonKind::Ghost => ButtonPalette {
             fill: Color32::TRANSPARENT,
-            hover: alpha(Color32::WHITE, 12),
-            pressed: alpha(Color32::WHITE, 20),
-            text: MUTED,
+            hover: alpha(Color32::WHITE, 10),
+            pressed: alpha(Color32::WHITE, 16),
+            text: TEXT_SOFT,
             border: Color32::TRANSPARENT,
             glow: None,
             highlight: false,
@@ -824,11 +850,11 @@ fn button_impl(
         .painter()
         .layout_no_wrap(text.to_owned(), bold_font(font_size), Color32::PLACEHOLDER);
     let icon_size = if icon.is_some() {
-        (font_size + 2.5).min(16.0)
+        (font_size + 1.5).min(15.0)
     } else {
         0.0
     };
-    let gap = if icon.is_some() { 6.0 } else { 0.0 };
+    let gap = if icon.is_some() { 5.0 } else { 0.0 };
     let width = (pad_x * 2.0 + icon_size + gap + galley.size().x).max(height);
     let sense = if enabled { Sense::click() } else { Sense::hover() };
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), sense);
@@ -837,19 +863,19 @@ fn button_impl(
 
     let (bg, fg, border) = if !enabled {
         (
-            Color32::from_rgb(32, 32, 34),
+            Color32::from_rgb(38, 38, 38),
             FAINT,
-            Color32::from_rgb(48, 48, 51),
+            Color32::from_rgb(52, 52, 52),
         )
     } else if pressed {
         (pal.pressed, pal.text, pal.border)
     } else if hovered {
-        (pal.hover, pal.text, mix(pal.border, Color32::WHITE, 0.18))
+        (pal.hover, pal.text, pal.border)
     } else {
         (pal.fill, pal.text, pal.border)
     };
 
-    let radius = (height * 0.30).min(10.0);
+    let radius = 4.0;
     // 平滑的悬停过渡。
     let hover_t = if enabled {
         ui.ctx()
@@ -872,17 +898,8 @@ fn button_impl(
                 .as_shape(rect, radius),
             );
         }
-    // 底边颜色与悬停混色。
-    let (bg, border) = if !enabled {
-        (bg, border)
-    } else if pressed {
-        (bg, border)
-    } else {
-        (
-            mix(pal.fill, pal.hover, hover_t),
-            mix(border, Color32::WHITE, 0.18 * hover_t),
-        )
-    };
+    // 底边颜色（Win11 平面：不做透明度混合，否则透明按钮会变黑）。
+    let (bg, border) = (bg, border);
     painter.rect_filled(rect, radius, bg);
     if border != Color32::TRANSPARENT && border.a() > 0 {
         painter.rect_stroke(
@@ -933,7 +950,7 @@ pub fn text_button(ui: &mut Ui, text: &str, color: Color32) -> Response {
     let hovered = resp.hovered();
     let painter = ui.painter();
     if hovered {
-        painter.rect_filled(rect, 7.0, alpha(color, 26));
+        painter.rect_filled(rect, 4.0, alpha(color, 24));
     }
     let fg = if hovered {
         mix(color, Color32::WHITE, 0.30)
@@ -961,7 +978,7 @@ pub fn icon_button(
     let hovered = resp.hovered();
     let painter = ui.painter();
     if hovered {
-        painter.rect_filled(rect, box_size * 0.28, alpha(hover_color, 26));
+        painter.rect_filled(rect, 4.0, alpha(hover_color, 22));
     }
     let icon_size = box_size * 0.56;
     draw_icon(
@@ -996,20 +1013,20 @@ pub fn badge_icon(ui: &mut Ui, text: &str, color: Color32, icon: Icon) -> Respon
 fn badge_impl(ui: &mut Ui, text: &str, color: Color32, icon: Option<Icon>) -> Response {
     let galley = ui
         .painter()
-        .layout_no_wrap(text.to_owned(), bold_font(10.8), color);
+        .layout_no_wrap(text.to_owned(), bold_font(11.0), color);
     let icon_size = if icon.is_some() { 11.0 } else { 0.0 };
     let gap = if icon.is_some() { 4.0 } else { 0.0 };
-    let pad_x = if icon.is_some() { 7.0 } else { 8.0 };
+    let pad_x = if icon.is_some() { 7.0 } else { 7.0 };
     let height = (galley.size().y + 7.0).max(21.0);
     let width = galley.size().x + icon_size + gap + pad_x * 2.0;
     let (rect, resp) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
     let painter = ui.painter();
-    let radius = height * 0.5;
-    painter.rect_filled(rect, radius, alpha(color, 28));
+    let radius = 4.0;
+    painter.rect_filled(rect, radius, alpha(color, 20));
     painter.rect_stroke(
         rect,
         radius,
-        Stroke::new(1.0, alpha(color, 72)),
+        Stroke::new(1.0, alpha(color, 62)),
         StrokeKind::Inside,
     );
     let mut x = rect.left() + pad_x;
@@ -1075,22 +1092,22 @@ pub fn check_box(ui: &mut Ui, checked: &mut bool, label: &str) -> Response {
             (ACCENT, ACCENT)
         }
     } else if !enabled {
-        (Color32::from_rgb(28, 28, 30), BORDER)
+        (Color32::from_rgb(38, 38, 38), BORDER)
     } else if hovered {
-        (Color32::from_rgb(36, 36, 39), ACCENT)
+        (Color32::from_rgb(52, 52, 52), ACCENT)
     } else {
-        (Color32::from_rgb(24, 24, 26), BORDER_STRONG)
+        (INPUT_BG, BORDER_STRONG)
     };
-    painter.rect_filled(box_rect, 5.0, fill);
+    painter.rect_filled(box_rect, 4.0, fill);
     painter.rect_stroke(
         box_rect,
-        5.0,
+        4.0,
         Stroke::new(1.2, border),
         StrokeKind::Inside,
     );
     if *checked {
         let fg = if enabled {
-            BG_MAIN
+            ON_ACCENT
         } else {
             alpha(BG_MAIN, 170)
         };
@@ -1142,14 +1159,14 @@ pub fn toggle_chip(
         .ctx()
         .animate_bool_with_time(resp.id.with("chip_hover"), hovered, 0.11);
     let painter = ui.painter();
-    let radius = height * 0.5;
+    let radius = 4.0;
     let (fill, border, fg) = if *value {
-        (alpha(color, 34), alpha(color, 115), mix(color, Color32::WHITE, 0.35))
+        (alpha(color, 24), alpha(color, 110), mix(color, Color32::WHITE, 0.30))
     } else if hovered {
-        (alpha(Color32::WHITE, 9), BORDER_STRONG, TEXT_SOFT)
+        (alpha(Color32::WHITE, 10), BORDER_STRONG, TEXT_SOFT)
     } else {
         (
-            alpha(Color32::WHITE, (hover_t * 9.0) as u8),
+            alpha(Color32::WHITE, (hover_t * 10.0) as u8),
             mix(BORDER, BORDER_STRONG, hover_t),
             mix(MUTED, TEXT_SOFT, hover_t),
         )
@@ -1175,7 +1192,7 @@ pub fn toggle_chip(
     }
 }
 
-/// 概览统计小卡片（图标 + 标签 + 数值）。
+/// 概览统计小卡片（图标 + 标签 + 数值）。Win11 平面卡片：4px 圆角、细描边、无投影。
 pub fn stat_tile(
     ui: &mut Ui,
     width: f32,
@@ -1188,28 +1205,12 @@ pub fn stat_tile(
     let hovered = resp.hovered();
     let hover_t = ui
         .ctx()
-        .animate_bool_with_time(resp.id.with("stat_hover"), hovered, 0.12);
+        .animate_bool_with_time(resp.id.with("stat_hover"), hovered, 0.10);
     let painter = ui.painter();
-    if hover_t > 0.01 {
-        painter.add(
-            Shadow {
-                offset: [0, 4],
-                blur: 14,
-                spread: 0,
-                color: alpha(color, (26.0 * hover_t) as u8),
-            }
-            .as_shape(rect, 12.0),
-        );
-    }
-    let fill = mix(
-        mix(CARD, color, 0.045),
-        mix(CARD_HOVER, color, 0.085),
-        hover_t,
-    );
-    let border = mix(BORDER, mix(BORDER_STRONG, color, 0.45), hover_t);
-    painter.rect_filled(rect, 12.0, fill);
-    painter.rect_stroke(rect, 12.0, Stroke::new(1.0, border), StrokeKind::Inside);
-    paint_top_highlight(painter, rect, 12.0, 22 + (12.0 * hover_t) as u8);
+    let fill = mix(CARD, CARD_HOVER, hover_t);
+    let border = mix(BORDER, BORDER_STRONG, hover_t);
+    painter.rect_filled(rect, 4.0, fill);
+    painter.rect_stroke(rect, 4.0, Stroke::new(1.0, border), StrokeKind::Inside);
     let tile = Rect::from_min_size(pos2(rect.left() + 12.0, rect.center().y - 14.0), vec2(28.0, 28.0));
     paint_icon_tile_rect(painter, tile, icon, color);
 
@@ -1245,11 +1246,11 @@ pub fn avatar_color(_name: &str) -> Color32 {
 /// 绘制软件首字母/首字头像（没有可用图标时的后备）。
 pub fn paint_app_avatar(painter: &Painter, rect: Rect, name: &str, strong: bool) {
     let color = avatar_color(name);
-    let radius = rect.width() * 0.22;
+    let radius = 4.0;
     let base = if strong {
-        Color32::from_rgb(40, 42, 46)
+        Color32::from_rgb(54, 54, 54)
     } else {
-        Color32::from_rgb(34, 36, 39)
+        Color32::from_rgb(48, 48, 48)
     };
     painter.rect_filled(rect, radius, base);
     painter.rect_stroke(
@@ -1292,14 +1293,8 @@ pub fn paint_progress_bar(
     track: Color32,
     color: Color32,
 ) {
-    let radius = rect.height() * 0.5;
+    let radius = 2.0;
     painter.rect_filled(rect, radius, track);
-    painter.rect_stroke(
-        rect,
-        radius,
-        Stroke::new(1.0, alpha(BORDER_STRONG, 120)),
-        StrokeKind::Inside,
-    );
     let ratio = ratio.clamp(0.0, 1.0);
     let w = rect.width() * ratio;
     if w > 1.0 {
@@ -1365,13 +1360,13 @@ pub fn layout_truncated(
     painter.layout_job(job)
 }
 
-/// 绘制圆角卡片背景，返回响应。
+/// 绘制圆角卡片背景，返回响应。Win11 卡片：4px 圆角、1px 描边、无投影。
 pub fn card_frame() -> Frame {
     Frame::NONE
         .fill(CARD)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(14.0)
-        .inner_margin(Margin::same(16))
+        .corner_radius(4.0)
+        .inner_margin(Margin::same(14))
 }
 
 

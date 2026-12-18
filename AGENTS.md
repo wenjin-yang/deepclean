@@ -49,13 +49,16 @@ src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
 
 ## 界面约定（重要）
 
-界面的整体基调是**朴素克制的中性深灰**，历史遗留的“AI 味”彩色装饰已被刻意移除以保持克制——新增 UI 时不要破坏：
+界面的整体基调是**Windows 11 Fluent / WinUI 深色原生风格**：中性深灰分层 + 蓝色系统强调色，平面卡片、1px 细描边、4~8px 小圆角。新增 UI 时遵循：
 
-- 调色板集中在 `src/ui.rs` 顶部（`BG_MAIN`、`CARD`、`BORDER`、`TEXT`、`MUTED`、`ACCENT` 等），一律中性灰阶；不要引入高饱和色或渐变。
-- `paint_glow` / `paint_sheen` / `paint_top_highlight` / `paint_vgradient` / `paint_hgradient` 多为保留函数名但已中性化（纯色或无操作），不要恢复发光、渐变、高光效果。
-- 语义色只用于语义本身：`RED`（危险/错误/高风险）、`ORANGE`（警告/中风险）、`GREEN`（安全/成功/低风险）。其余一律走 `ACCENT` / 灰阶。
+- 调色板集中在 `src/ui.rs` 顶部（`BG_MAIN` 32,32,32、`BG_SIDEBAR` 28,28,28、`CARD` 40,40,40、`BORDER` 58,58,58、`ACCENT` 96,205,255 深色强调蓝、`ON_ACCENT` 强调填充上的深色文字）。
+- `paint_glow` / `paint_sheen` / `paint_top_highlight` / `paint_vgradient` / `paint_hgradient` 多为保留函数名但已中性化（纯色或无操作），不要恢复发光、渐变、高光效果；`SHADOW_CARD` 为无投影。
+- 圆角约定：卡片/行/控件 4~6px，对话框/窗口 8px，不要再用 12~16px 大圆角。
+- 字体：西文优先 Segoe UI（粗体 Segoe UI Bold），中文回退微软雅黑。
+- 语义色只用于语义本身：`RED`（危险/错误/高风险）、`ORANGE`（警告/中风险）、`GREEN`（安全/成功/低风险）。其余一律走 `ACCENT` / 灰阶；不要给卡片/行加彩色底色（Win11 平面分层）。
+- 主按钮（`ButtonKind::Primary`）用强调蓝填充 + 深色文字；普通按钮为中性灰细描边填充。
 - 对话框不使用彩色装饰条或彩色边框，仅使用中性描边，语义色保留在图标与警示文字上。
-- 卡片、行、列表项目统一用 `SHADOW_CARD` / 细描边 / 小圆角；不要给容器加多层嵌套卡片。
+- 卡片、行、列表项目统一用细描边 / 小圆角；不要给容器加多层嵌套卡片。
 - 滚动区域通过 `ScrollStyle`（浮动滚动条 + `floating_allocated_width = 16.0`）预留右侧槽位；不要把滚动条改回贴边重叠模式。
 - 布局需在常见窗口尺寸下一屏展示关键内容（欢迎页禁止出现纵向滚动）。
 - 软件图标在列表/详情中按 `34.0` / `64.0` 逻辑像素请求，`icons::IconCache::get` 会按 `pixels_per_point` 向上取整到物理像素再提取，保证高分屏清晰；修改时不要退回固定尺寸提取。

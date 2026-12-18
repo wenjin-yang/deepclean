@@ -957,24 +957,13 @@ impl App {
                     full.bottom() - 0.5,
                     Stroke::new(1.0, BORDER),
                 );
-                // 底部左侧的一缕强调色渐变，呼应品牌色。
-                let accent_w = (full.width() * 0.28).min(360.0);
-                paint_hgradient(
-                    ui.painter(),
-                    Rect::from_min_size(
-                        pos2(full.left(), full.bottom() - 1.0),
-                        vec2(accent_w, 1.0),
-                    ),
-                    alpha(ACCENT, 135),
-                    alpha(ACCENT, 0),
-                );
                 egui::Frame::NONE
-                    .inner_margin(Margin::symmetric(16, 8))
+                    .inner_margin(Margin::symmetric(16, 7))
                     .show(ui, |ui| {
                         ui.horizontal(|ui| {
                             // 品牌标志
                             let (logo_rect, _) =
-                                ui.allocate_exact_size(vec2(36.0, 36.0), Sense::hover());
+                                ui.allocate_exact_size(vec2(30.0, 30.0), Sense::hover());
                             ui.painter().image(
                                 self.logos.small.id(),
                                 logo_rect.shrink(1.0),
@@ -984,13 +973,13 @@ impl App {
                             ui.add_space(2.0);
                             ui.vertical(|ui| {
                                 ui.spacing_mut().item_spacing.y = 0.0;
-                                ui.label(bold("DeepClean", 18.5, TEXT));
+                                ui.label(bold("DeepClean", 16.0, TEXT));
                                 ui.label(label_text(
                                     format!(
                                         "深度卸载与残留清理 · v{}",
                                         env!("CARGO_PKG_VERSION")
                                     ),
-                                    11.0,
+                                    10.5,
                                     MUTED,
                                 ));
                             });
@@ -1101,25 +1090,13 @@ impl App {
                                         let dot_color = if self.current_app.is_some() {
                                             GREEN
                                         } else {
-                                            CYAN
+                                            ACCENT
                                         };
                                         let (r, _) = ui.allocate_exact_size(
                                             vec2(12.0, 12.0),
                                             Sense::hover(),
                                         );
-                                        ui::paint_glow(
-                                            ui.painter(),
-                                            r.center(),
-                                            11.0,
-                                            dot_color,
-                                            0.35,
-                                        );
                                         ui.painter().circle_filled(r.center(), 3.2, dot_color);
-                                        ui.painter().circle_stroke(
-                                            r.center(),
-                                            5.2,
-                                            Stroke::new(1.0, alpha(dot_color, 70)),
-                                        );
                                         ui.add_space(2.0);
                                         ui.add(
                                             egui::Label::new(label_text(
@@ -1173,22 +1150,14 @@ impl App {
         let clear_hovered = has_text && clear_resp.hovered();
 
         let painter = ui.painter().clone();
-        painter.rect_filled(rect, 10.0, INPUT_BG);
-        if focused {
-            painter.rect_stroke(
-                rect.expand(2.0),
-                12.0,
-                Stroke::new(2.0, alpha(ACCENT, 48)),
-                StrokeKind::Inside,
-            );
-        }
+        painter.rect_filled(rect, 4.0, INPUT_BG);
         painter.rect_stroke(
             rect,
-            10.0,
+            4.0,
             Stroke::new(
-                1.0,
+                if focused { 2.0 } else { 1.0 },
                 if focused {
-                    alpha(ACCENT, 210)
+                    ACCENT
                 } else if bg_resp.hovered() {
                     BORDER_STRONG
                 } else {
@@ -1206,12 +1175,10 @@ impl App {
             1.7,
         );
 
+        // 左右留出等宽边距，让输入文字（及占位提示）在输入框内真正居中。
         let text_rect = Rect::from_min_max(
             pos2(rect.left() + 34.0, rect.top()),
-            pos2(
-                rect.right() - if has_text { 34.0 } else { 10.0 },
-                rect.bottom(),
-            ),
+            pos2(rect.right() - 34.0, rect.bottom()),
         );
         let mut child = ui.new_child(
             UiBuilder::new()
@@ -1228,6 +1195,7 @@ impl App {
                 .hint_text(RichText::new("搜索名称 / 发布者 / 版本").size(13.0).color(FAINT))
                 .font(FontId::proportional(13.3))
                 .text_color(TEXT)
+                .align(Align2::CENTER_CENTER)
                 .desired_width(f32::INFINITY),
         );
 
@@ -1548,9 +1516,9 @@ impl App {
             rect,
             12.0,
             if n.error {
-                Color32::from_rgb(38, 30, 30)
+                Color32::from_rgb(58, 42, 42)
             } else {
-                Color32::from_rgb(28, 32, 36)
+                Color32::from_rgb(36, 46, 56)
             },
         );
         p.rect_stroke(
@@ -1741,9 +1709,9 @@ impl App {
                 ui.vertical_centered(|ui| {
                     let w = (ui.available_width() - 4.0).min(840.0);
                     egui::Frame::NONE
-                        .fill(mix(CARD_ALT, GREEN, 0.045))
-                        .stroke(Stroke::new(1.0, mix(BORDER, GREEN, 0.22)))
-                        .corner_radius(12.0)
+                        .fill(CARD_ALT)
+                        .stroke(Stroke::new(1.0, BORDER))
+                        .corner_radius(6.0)
                         .inner_margin(Margin::symmetric(14, 10))
                         .shadow(SHADOW_CARD)
                         .show(ui, |ui| {
@@ -1780,12 +1748,11 @@ impl App {
         let still_listed = self.all_apps.iter().any(|a| a.id == app.id);
 
         // ----- Hero 卡片 -----
-        let hero_color = ui::avatar_color(&app.name);
         let hero_icon = self.icons.get(ui.ctx(), app, 64.0);
         let hero_resp = egui::Frame::NONE
-            .fill(mix(CARD, hero_color, 0.035))
-            .stroke(Stroke::new(1.0, mix(BORDER, hero_color, 0.18)))
-            .corner_radius(16.0)
+            .fill(CARD)
+            .stroke(Stroke::new(1.0, BORDER))
+            .corner_radius(8.0)
             .inner_margin(Margin::same(16))
             .shadow(SHADOW_CARD)
             .show(ui, |ui| {
@@ -1885,7 +1852,7 @@ impl App {
         let action_resp = egui::Frame::NONE
             .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(14.0)
+            .corner_radius(6.0)
             .inner_margin(Margin::symmetric(14, 11))
             .shadow(SHADOW_CARD)
             .show(ui, |ui| {
@@ -1945,7 +1912,7 @@ impl App {
         let info_resp = egui::Frame::NONE
             .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(14.0)
+            .corner_radius(6.0)
             .inner_margin(Margin::same(16))
             .shadow(SHADOW_CARD)
             .show(ui, |ui| {
@@ -2033,9 +2000,9 @@ impl App {
             };
             if let Some((label, last)) = progress {
                 egui::Frame::NONE
-                    .fill(mix(CARD, ACCENT, 0.045))
+                    .fill(CARD)
                     .stroke(Stroke::new(1.0, alpha(ACCENT, 95)))
-                    .corner_radius(14.0)
+                    .corner_radius(6.0)
                     .inner_margin(Margin::symmetric(16, 14))
                     .shadow(SHADOW_CARD)
                     .show(ui, |ui| {
@@ -2073,7 +2040,7 @@ impl App {
             let empty_resp = egui::Frame::NONE
                 .fill(CARD_ALT)
                 .stroke(Stroke::new(1.0, BORDER))
-                .corner_radius(14.0)
+                .corner_radius(6.0)
                 .inner_margin(Margin::same(16))
                 .shadow(SHADOW_CARD)
                 .show(ui, |ui| {
@@ -2122,9 +2089,9 @@ impl App {
         // 未发现残留
         if total == 0 {
             let ok_resp = egui::Frame::NONE
-                .fill(mix(CARD, GREEN, 0.07))
+                .fill(CARD)
                 .stroke(Stroke::new(1.0, alpha(GREEN, 95)))
-                .corner_radius(14.0)
+                .corner_radius(6.0)
                 .inner_margin(Margin::same(16))
                 .shadow(SHADOW_CARD)
                 .show(ui, |ui| {
@@ -2183,9 +2150,9 @@ impl App {
         let mut select_none = false;
         let mut select_low = false;
         let overview_resp = egui::Frame::NONE
-            .fill(mix(CARD, CYAN, 0.025))
+            .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(14.0)
+            .corner_radius(6.0)
             .inner_margin(Margin::same(16))
             .shadow(SHADOW_CARD)
             .show(ui, |ui| {
@@ -2260,14 +2227,14 @@ impl App {
                         bar_rect,
                         ratio,
                         CARD_ALT,
-                        GREEN,
+                        ACCENT,
                     );
                     bar_resp.on_hover_text("已选残留占全部残留的空间比例");
                     ui.add(
                         egui::Label::new(bold(
                             format!("{:.0}%", ratio.clamp(0.0, 1.0) * 100.0),
                             11.8,
-                            mix(GREEN, Color32::WHITE, 0.25),
+                            ACCENT_LIGHT,
                         ))
                         .selectable(false),
                     );
@@ -2356,9 +2323,9 @@ impl App {
         if !self.notes.is_empty() {
             let notes = self.notes.clone();
             let notes_resp = egui::Frame::NONE
-                .fill(mix(CARD, ORANGE, 0.065))
+                .fill(CARD)
                 .stroke(Stroke::new(1.0, alpha(ORANGE, 75)))
-                .corner_radius(12.0)
+                .corner_radius(6.0)
                 .inner_margin(Margin::symmetric(12, 9))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
@@ -2423,12 +2390,12 @@ impl App {
             {
                 let p = ui.painter();
                 let fill = if open {
-                    mix(mix(CARD, color, 0.055), CARD_HOVER, hover_t * 0.6)
+                    mix(CARD, CARD_HOVER, hover_t * 0.7)
                 } else {
-                    mix(CARD, mix(CARD_HOVER, color, 0.05), hover_t)
+                    mix(CARD, CARD_HOVER, hover_t)
                 };
                 let border = if open || hover_t > 0.05 {
-                    mix(BORDER_STRONG, color, 0.30 + 0.25 * hover_t)
+                    mix(BORDER, BORDER_STRONG, 0.4 + 0.6 * hover_t)
                 } else {
                     BORDER
                 };
@@ -2501,9 +2468,9 @@ impl App {
             if open {
                 ui.add_space(6.0);
                 egui::Frame::NONE
-                    .fill(mix(CARD, color, 0.012))
-                    .stroke(Stroke::new(1.0, mix(BORDER, color, 0.10)))
-                    .corner_radius(12.0)
+                    .fill(CARD_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
                     .inner_margin(Margin::same(10))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
@@ -2541,7 +2508,7 @@ impl App {
         let head_resp = egui::Frame::NONE
             .fill(CARD)
             .stroke(Stroke::new(1.0, BORDER))
-            .corner_radius(12.0)
+            .corner_radius(6.0)
             .inner_margin(Margin::same(12))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
@@ -2631,7 +2598,7 @@ impl App {
                     let card = egui::Frame::NONE
                         .fill(CARD)
                         .stroke(Stroke::new(1.0, BORDER))
-                        .corner_radius(14.0)
+                        .corner_radius(6.0)
                         .inner_margin(Margin::same(14))
                         .shadow(SHADOW_CARD)
                         .show(ui, |ui| {
@@ -2760,9 +2727,9 @@ impl App {
             .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(26, 26, 27))
+                    .fill(Color32::from_rgb(43, 43, 43))
                     .stroke(Stroke::new(1.0, BORDER_STRONG))
-                    .corner_radius(16.0)
+                    .corner_radius(8.0)
                     .inner_margin(Margin::same(18))
                     .shadow(SHADOW_FLOAT),
             )
@@ -2851,9 +2818,9 @@ impl App {
             .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(26, 26, 27))
+                    .fill(Color32::from_rgb(43, 43, 43))
                     .stroke(Stroke::new(1.0, BORDER_STRONG))
-                    .corner_radius(16.0)
+                    .corner_radius(8.0)
                     .inner_margin(Margin::same(20))
                     .shadow(SHADOW_FLOAT),
             )
@@ -3275,9 +3242,9 @@ impl eframe::App for App {
                 .pivot(Align2::CENTER_CENTER)
                 .frame(
                     egui::Frame::NONE
-                        .fill(Color32::from_rgb(26, 26, 27))
+                        .fill(Color32::from_rgb(43, 43, 43))
                         .stroke(Stroke::new(1.0, BORDER_STRONG))
-                        .corner_radius(16.0)
+                        .corner_radius(8.0)
                         .inner_margin(Margin::same(16))
                         .shadow(SHADOW_FLOAT),
                 )
@@ -3367,22 +3334,26 @@ fn app_row(
     let hover_t = ui
         .ctx()
         .animate_bool_with_time(resp.id.with("row_hover"), hovered, 0.12);
-    let radius = 8.0;
+    let radius = 4.0;
     let (fill, border) = if selected {
-        (CARD_SELECTED, alpha(ACCENT, 110))
+        (CARD_SELECTED, alpha(ACCENT, 120))
     } else {
         (
-            mix(CARD, CARD_HOVER, hover_t),
-            mix(BORDER, BORDER_STRONG, hover_t),
+            alpha(Color32::WHITE, (7.0 * hover_t) as u8),
+            alpha(Color32::WHITE, (14.0 * hover_t) as u8),
         )
     };
     let p = ui.painter();
-    p.rect_filled(rect, radius, fill);
-    p.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    if fill.a() > 0 {
+        p.rect_filled(rect, radius, fill);
+    }
+    if border.a() > 0 {
+        p.rect_stroke(rect, radius, Stroke::new(1.0, border), StrokeKind::Inside);
+    }
     if selected {
         let bar = Rect::from_min_size(
-            pos2(rect.left() + 5.0, rect.top() + 13.0),
-            vec2(3.0, rect.height() - 26.0),
+            pos2(rect.left() + 3.0, rect.top() + 12.0),
+            vec2(3.0, rect.height() - 24.0),
         );
         p.rect_filled(bar, 1.5, ACCENT);
     }
@@ -3416,26 +3387,6 @@ fn app_row(
         rect.right() - 14.0 - size_galley.size().x * 0.5,
         rect.center().y,
     );
-    if selected || size_text != "-" {
-        let pill = Rect::from_center_size(
-            size_center,
-            vec2(
-                size_galley.size().x + 16.0,
-                (size_galley.size().y + 8.0).max(22.0),
-            ),
-        );
-        if selected {
-            p.rect_filled(pill, 8.0, alpha(ACCENT_LIGHT, 24));
-            p.rect_stroke(
-                pill,
-                8.0,
-                Stroke::new(1.0, alpha(ACCENT_LIGHT, 70)),
-                StrokeKind::Inside,
-            );
-        } else {
-            p.rect_filled(pill, 8.0, alpha(Color32::WHITE, 7));
-        }
-    }
     let size_pos = pos2(
         size_center.x - size_galley.size().x * 0.5,
         size_center.y - size_galley.size().y * 0.5,
@@ -3513,9 +3464,9 @@ fn step_card(
     color: Color32,
 ) {
     let resp = egui::Frame::NONE
-        .fill(mix(CARD, color, 0.04))
-        .stroke(Stroke::new(1.0, mix(BORDER, color, 0.20)))
-        .corner_radius(12.0)
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(6.0)
         .inner_margin(Margin::same(12))
         .shadow(SHADOW_CARD)
         .show(ui, |ui| {
@@ -3565,15 +3516,15 @@ fn section_header(ui: &mut egui::Ui, icon: Icon, color: Color32, title: &str, hi
         if let Some(h) = hint {
             ui.label(label_text(h, 11.5, FAINT));
         }
-        // 向右延伸的渐隐分隔线。
+        // 向右延伸的细分隔线。
         let remain = ui.available_width();
         if remain > 24.0 {
             let (line, _) = ui.allocate_exact_size(vec2(remain - 2.0, 1.0), Sense::hover());
             paint_hgradient(
                 ui.painter(),
                 line,
-                alpha(color, 85),
-                alpha(color, 0),
+                BORDER,
+                BORDER,
             );
         }
     });
@@ -3585,7 +3536,7 @@ fn code_block(ui: &mut egui::Ui, width: Option<f32>, text: &str, color: Color32,
     egui::Frame::NONE
         .fill(INPUT_BG)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(9.0)
+        .corner_radius(4.0)
         .inner_margin(Margin::symmetric(10, 7))
         .show(ui, |ui| {
             ui.set_width((w - 22.0).max(20.0));
@@ -3673,7 +3624,7 @@ fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
     let size_w = 64.0;
     let row = egui::Frame::NONE
         .fill(if checked {
-            mix(CARD_SELECTED, risk, 0.04)
+            CARD_SELECTED
         } else {
             CARD_ALT
         })
@@ -3685,7 +3636,7 @@ fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
                 BORDER
             },
         ))
-        .corner_radius(10.0)
+        .corner_radius(4.0)
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width((full_w - 20.0).max(40.0));
@@ -3752,7 +3703,7 @@ fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
             Stroke::new(
                 1.0,
                 alpha(
-                    mix(BORDER_STRONG, risk, 0.35),
+                    BORDER_STRONG,
                     (150.0 * hover_t) as u8,
                 ),
             ),
@@ -3816,9 +3767,9 @@ fn dialog_footer(ui: &mut egui::Ui, add: impl FnOnce(&mut egui::Ui)) {
 /// 对话框内的警告条。
 fn inline_warning(ui: &mut egui::Ui, color: Color32, text: &str) {
     egui::Frame::NONE
-        .fill(mix(CARD, color, 0.10))
+        .fill(CARD_ALT)
         .stroke(Stroke::new(1.0, alpha(color, 84)))
-        .corner_radius(10.0)
+        .corner_radius(4.0)
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -3889,7 +3840,7 @@ fn proc_list(ui: &mut egui::Ui, procs: &[ProcInfo]) {
     egui::Frame::NONE
         .fill(INPUT_BG)
         .stroke(Stroke::new(1.0, BORDER))
-        .corner_radius(9.0)
+        .corner_radius(4.0)
         .inner_margin(Margin::symmetric(10, 8))
         .show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -3920,9 +3871,9 @@ fn render_report(ui: &mut egui::Ui, rep: &CleanReport) {
         "清理报告（部分失败）"
     };
     let rep_resp = egui::Frame::NONE
-        .fill(mix(CARD, color, 0.055))
+        .fill(CARD_ALT)
         .stroke(Stroke::new(1.0, alpha(color, 92)))
-        .corner_radius(14.0)
+        .corner_radius(6.0)
         .inner_margin(Margin::same(16))
         .shadow(SHADOW_CARD)
         .show(ui, |ui| {
