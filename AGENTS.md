@@ -47,6 +47,7 @@ src/elevate.rs        启动时的提权提示窗口（自绘深色 Fluent 对�
 src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
 src/update.rs         应用自身更新：查询 GitHub Releases、下载并自我替换重启
 src/sha256.rs         极简 SHA-256（仅用于校验自动更新下载的 exe）
+src/storeapps.rs      Microsoft Store / UWP 应用枚举（PowerShell Get-AppxPackage）
 ```
 
 ## 自动更新与发版

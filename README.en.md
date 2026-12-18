@@ -26,6 +26,9 @@ It does not merely run a product's own uninstaller — after uninstalling it sca
 - **UAC elevation**: if not running as administrator, offers to restart elevated (`--no-elevate` skips this).
 - **Logging**: writes to `%LOCALAPPDATA%\DeepClean\logs\deepclean.log`; the top bar has a one-click open button.
 - **Built-in auto-update**: silently checks GitHub Releases on startup, and the top bar has a manual "Check for updates" button; a new version can be downloaded and applied with an automatic restart.
+- **Microsoft Store / UWP apps**: enumerates the current user's Appx packages, uninstalls them via `Remove-AppxPackage`, and scans leftover data under `%LOCALAPPDATA%\Packages`.
+- **Multi-user leftover scan**: when running elevated, other users' AppData folders are scanned too; those items are unchecked by default.
+- **Post-clean verification**: after a clean, an automatic re-scan reports either "no leftovers" or the remaining item count.
 
 ## Build
 

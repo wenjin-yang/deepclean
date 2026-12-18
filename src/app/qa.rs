@@ -169,7 +169,7 @@ pub(super) fn qa_release() -> Release {
 
 pub(super) fn qa_notes() -> Vec<String> {
     vec![
-        "部分残留路径位于其他用户目录或受系统保护的位置，本次扫描未包含或无法读取。".to_string(),
+        "其他用户目录需管理员权限才能读取；受系统保护的位置不会被列为可清理项。".to_string(),
         "注册表扫描仅覆盖常见的卸载、启动、App Paths 等位置，其他位置可能仍有零星记录。".to_string(),
     ]
 }

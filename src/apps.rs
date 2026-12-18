@@ -4,6 +4,7 @@ use std::collections::HashSet;
 
 use crate::model::InstalledApp;
 use crate::reg;
+use crate::storeapps;
 use crate::uninstall;
 
 const ROOTS: &[(&str, &str)] = &[
@@ -34,6 +35,8 @@ pub fn list() -> Vec<InstalledApp> {
             a.uninstall_string.to_lowercase()
         ))
     });
+    // Microsoft Store / UWP 应用（Appx 包）
+    apps.extend(storeapps::list());
     apps.sort_by(|a, b| {
         a.name
             .to_lowercase()

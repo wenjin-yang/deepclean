@@ -11,6 +11,7 @@ mod quarantine;
 mod reg;
 mod scan;
 mod sha256;
+mod storeapps;
 mod ui;
 mod uninstall;
 mod update;

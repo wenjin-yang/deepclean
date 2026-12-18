@@ -78,6 +78,8 @@ pub fn check_latest() -> Result<Option<Release>, String> {
     let out = util::command_hidden("curl.exe")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
             "--max-time",
             "20",
             "-H",
@@ -194,9 +196,16 @@ pub fn download(rel: &Release) -> Result<PathBuf, String> {
     let dest = dir.join(format!("deepclean-{}.exe", rel.version));
     let _ = std::fs::remove_file(&dest);
     let dest_str = dest.display().to_string();
+    if !rel.url.starts_with("https://") {
+        return Err("下载地址不是 HTTPS，已取消更新".to_string());
+    }
     let out = util::command_hidden("curl.exe")
         .args([
             "-fsSL",
+            "--proto",
+            "=https",
+            "--proto-redir",
+            "=https",
             "--max-time",
             "300",
             "-H",

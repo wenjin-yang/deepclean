@@ -55,9 +55,9 @@ fn add_path_item(
 }
 
 pub fn scan(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>, notes: &mut Vec<String>) {
-    // 1. 安装目录
+    // 1. 安装目录（Store/UWP 的安装位置在 WindowsApps 下，不能直接删，交给系统卸载）
     let loc = app.install_location.trim().trim_matches('"').trim();
-    if !loc.is_empty() {
+    if !loc.is_empty() && !app.is_uwp() {
         let p = PathBuf::from(loc);
         if p.exists() {
             add_path_item(items, &p, true, Risk::Low, "安装目录（卸载程序未删除）");
@@ -83,6 +83,46 @@ pub fn scan(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>, notes: &
         scan_base(base, *vendor, *loose, m, items);
     }
 
+    // 2b. 其他用户配置目录：仅当本进程有权限读取（通常是管理员）时才列得出内容。
+    // 相关项一律默认不勾选并标为中风险，避免误删其他用户的数据。
+    let other_profiles = other_user_profiles();
+    if !other_profiles.is_empty() {
+        let mark_from = items.len();
+        for prof in &other_profiles {
+            let appdata = prof.join("AppData");
+            scan_base(&appdata.join("Local"), true, true, m, items);
+            scan_base(&appdata.join("Roaming"), true, true, m, items);
+            scan_base(&appdata.join("Local").join("Programs"), false, true, m, items);
+        }
+        for it in items.iter_mut().skip(mark_from) {
+            it.checked = false;
+            if it.risk < Risk::Medium {
+                it.risk = Risk::Medium;
+            }
+            if !it.note.contains("其他用户") {
+                it.note = format!("{}（位于其他用户目录，默认不勾选）", it.note);
+            }
+        }
+        notes.push(format!(
+            "已额外扫描 {} 个其他用户的 AppData 目录（相关项默认不勾选，清理前请确认归属用户）",
+            other_profiles.len()
+        ));
+    }
+
+    // 2c. Store / UWP 应用的包数据目录（卸载后常残留）
+    if let Some(family) = app.package_family() {
+        let dir = util::local_app_data().join("Packages").join(family);
+        if dir.is_dir() {
+            add_path_item(
+                items,
+                &dir,
+                true,
+                Risk::Low,
+                "商店应用包数据目录（卸载后残留）",
+            );
+        }
+    }
+
     // 3. 开始菜单
     for root in util::start_menu_dirs() {
         scan_start_menu(&root, m, items);
@@ -106,6 +146,37 @@ pub fn scan(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>, notes: &
     scan_crash_traces(m, items);
 
     let _ = notes;
+}
+
+/// 列举除当前用户之外、且存在 `AppData` 目录的用户配置文件目录。
+fn other_user_profiles() -> Vec<PathBuf> {
+    let current = util::norm_path(&util::user_profile());
+    let Some(users_root) = util::user_profile().parent().map(|p| p.to_path_buf()) else {
+        return Vec::new();
+    };
+    let Ok(rd) = std::fs::read_dir(&users_root) else {
+        return Vec::new();
+    };
+    let mut out: Vec<PathBuf> = Vec::new();
+    for entry in rd.flatten() {
+        let prof = entry.path();
+        if !entry.file_type().map(|t| t.is_dir()).unwrap_or(false) {
+            continue;
+        }
+        if util::norm_path(&prof) == current {
+            continue;
+        }
+        if !prof.join("AppData").is_dir() {
+            continue;
+        }
+        // 没权限读取目录时不计入（普通权限下其他用户目录通常不可读）。
+        if std::fs::read_dir(prof.join("AppData")).is_err() {
+            continue;
+        }
+        out.push(prof);
+    }
+    out.sort();
+    out
 }
 
 fn scan_base(

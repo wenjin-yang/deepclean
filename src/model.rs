@@ -54,6 +54,15 @@ impl InstalledApp {
     pub fn uninstall_key_full(&self) -> String {
         format!("{}\\{}", self.reg_hive, self.reg_path)
     }
+
+    /// 是否为 Microsoft Store / UWP 应用，返回包家族名（例如 `Microsoft.WindowsCalculator_8wekyb3d8bbwe`）。
+    pub fn package_family(&self) -> Option<&str> {
+        self.id.strip_prefix("UWP|Store|")
+    }
+
+    pub fn is_uwp(&self) -> bool {
+        self.package_family().is_some()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]

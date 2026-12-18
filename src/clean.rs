@@ -94,26 +94,25 @@ pub fn clean(app: &InstalledApp, items: &[Leftover], mode: CleanMode) -> CleanRe
         }
     }
 
-    if let Some(dir) = &qdir {
-        if !manifest_items.is_empty() {
-            let manifest = Manifest {
-                version: 1,
-                created_at: util::now_string(),
-                app_name: app.name.clone(),
-                app_id: app.id.clone(),
-                items: manifest_items,
-            };
-            match quarantine::save_manifest(dir, &manifest) {
-                Ok(()) => report.quarantine_dir = Some(dir.clone()),
-                Err(e) => {
-                    log::write(&format!("写入隔离清单失败: {e}"));
-                    report
-                        .failed
-                        .push((dir.display().to_string(), format!("写入隔离清单失败: {e}")));
-                }
+    // 没有任何成功备份的项时，本次根本不会创建隔离目录，无需（也不能）去删同名目录。
+    if let Some(dir) = &qdir
+        && !manifest_items.is_empty()
+    {
+        let manifest = Manifest {
+            version: 1,
+            created_at: util::now_string(),
+            app_name: app.name.clone(),
+            app_id: app.id.clone(),
+            items: manifest_items,
+        };
+        match quarantine::save_manifest(dir, &manifest) {
+            Ok(()) => report.quarantine_dir = Some(dir.clone()),
+            Err(e) => {
+                log::write(&format!("写入隔离清单失败: {e}"));
+                report
+                    .failed
+                    .push((dir.display().to_string(), format!("写入隔离清单失败: {e}")));
             }
-        } else {
-            let _ = util::remove_dir_all_force(dir);
         }
     }
 
