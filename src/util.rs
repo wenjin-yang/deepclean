@@ -755,6 +755,66 @@ pub fn run_hidden(program: &str, args: &[&str]) -> Result<Output, String> {
         .map_err(|e| format!("执行 {program} 失败: {e}"))
 }
 
+/// 把子进程输出（控制台/ANSI 代码页）转成 UTF-8 字符串。
+///
+/// 子进程（curl.exe、sc.exe 等）在中文 Windows 上通常按 GBK 写 stderr，
+/// 直接 from_utf8_lossy 会把中文变成 `????`；先试 UTF-8，失败则按系统 ANSI 代码页解码。
+pub fn decode_console_bytes(bytes: &[u8]) -> String {
+    if bytes.is_empty() {
+        return String::new();
+    }
+    if let Ok(s) = std::str::from_utf8(bytes) {
+        return s.to_string();
+    }
+    #[cfg(windows)]
+    {
+        // 先按系统 ANSI 代码页（CP_ACP = 0）解码，不行再试 GBK（简体中文常见）。
+        for cp in [0u32, 936u32] {
+            if let Some(s) = mb_to_string(cp, bytes)
+                && !s.contains('\u{FFFD}')
+            {
+                return s;
+            }
+        }
+        if let Some(s) = mb_to_string(936, bytes) {
+            return s;
+        }
+    }
+    String::from_utf8_lossy(bytes).to_string()
+}
+
+#[cfg(windows)]
+fn mb_to_string(cp: u32, bytes: &[u8]) -> Option<String> {
+    use windows_sys::Win32::Globalization::MultiByteToWideChar;
+    unsafe {
+        let len = MultiByteToWideChar(
+            cp,
+            0,
+            bytes.as_ptr(),
+            bytes.len() as i32,
+            std::ptr::null_mut(),
+            0,
+        );
+        if len <= 0 {
+            return None;
+        }
+        let mut buf = vec![0u16; len as usize];
+        let n = MultiByteToWideChar(
+            cp,
+            0,
+            bytes.as_ptr(),
+            bytes.len() as i32,
+            buf.as_mut_ptr(),
+            len,
+        );
+        if n <= 0 {
+            return None;
+        }
+        buf.truncate(n as usize);
+        Some(String::from_utf16_lossy(&buf))
+    }
+}
+
 pub fn open_folder(path: &Path) {
     let _ = command_hidden("explorer.exe").arg(path).spawn();
 }
@@ -791,6 +851,14 @@ pub fn copy_dir_all(src: &Path, dst: &Path) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn decode_console_bytes_handles_utf8_and_acp() {
+        assert_eq!(decode_console_bytes(b"plain ascii"), "plain ascii");
+        assert_eq!(decode_console_bytes("中文".as_bytes()), "中文");
+        // 简体中文 Windows 的 GBK 字节串：“下载失败”
+        assert_eq!(decode_console_bytes(&[0xCF, 0xC2, 0xD4, 0xD8, 0xCA, 0xA7, 0xB0, 0xDC]), "下载失败");
+    }
 
     #[test]
     fn size_format() {

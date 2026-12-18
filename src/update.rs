@@ -72,26 +72,52 @@ pub fn take_last_result() -> Option<String> {
     if text.is_empty() { None } else { Some(text) }
 }
 
+/// 执行 curl；若因无法联网校验证书吊销状态（CRYPT_E_REVOCATION_OFFLINE）失败，
+/// 则加上 `--ssl-no-revoke` 重试一次（内容本身另有 SHA-256 校验把关）。
+fn run_curl(args: &[&str]) -> Result<std::process::Output, String> {
+    let run = |extra: Option<&str>| -> std::io::Result<std::process::Output> {
+        let mut cmd = util::command_hidden("curl.exe");
+        cmd.arg("-fsSL");
+        if let Some(e) = extra {
+            cmd.arg(e);
+        }
+        cmd.args(args);
+        cmd.output()
+    };
+    let out = run(None).map_err(|e| format!("无法调用系统 curl.exe：{e}"))?;
+    if out.status.success() {
+        return Ok(out);
+    }
+    let stderr = util::decode_console_bytes(&out.stderr);
+    if needs_no_revoke(&stderr) {
+        return run(Some("--ssl-no-revoke")).map_err(|e| format!("无法调用系统 curl.exe：{e}"));
+    }
+    Ok(out)
+}
+
+/// 证书吊销状态无法在线校验（常见于无法访问 CRL/OCSP 的网络）。
+fn needs_no_revoke(stderr: &str) -> bool {
+    stderr.contains("CRYPT_E_REVOCATION_OFFLINE")
+        || stderr.contains("0x80092013")
+        || stderr.contains("CRYPT_E_NO_REVOCATION_CHECK")
+}
+
 /// 查询最新 Release；`Ok(None)` 表示已是最新版本。
 pub fn check_latest() -> Result<Option<Release>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let out = util::command_hidden("curl.exe")
-        .args([
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--max-time",
-            "20",
-            "-H",
-            "User-Agent: DeepClean",
-            "-H",
-            "Accept: application/vnd.github+json",
-            &url,
-        ])
-        .output()
-        .map_err(|e| format!("无法调用系统 curl.exe：{e}"))?;
+    let out = run_curl(&[
+        "--proto",
+        "=https",
+        "--max-time",
+        "20",
+        "-H",
+        "User-Agent: DeepClean",
+        "-H",
+        "Accept: application/vnd.github+json",
+        &url,
+    ])?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = util::decode_console_bytes(&out.stderr);
         let stderr = stderr.trim();
         return Err(if stderr.is_empty() {
             format!(
@@ -199,25 +225,21 @@ pub fn download(rel: &Release) -> Result<PathBuf, String> {
     if !rel.url.starts_with("https://") {
         return Err("下载地址不是 HTTPS，已取消更新".to_string());
     }
-    let out = util::command_hidden("curl.exe")
-        .args([
-            "-fsSL",
-            "--proto",
-            "=https",
-            "--proto-redir",
-            "=https",
-            "--max-time",
-            "300",
-            "-H",
-            "User-Agent: DeepClean",
-            "-o",
-            &dest_str,
-            &rel.url,
-        ])
-        .output()
-        .map_err(|e| format!("无法调用系统 curl.exe：{e}"))?;
+    let out = run_curl(&[
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "--max-time",
+        "300",
+        "-H",
+        "User-Agent: DeepClean",
+        "-o",
+        &dest_str,
+        &rel.url,
+    ])?;
     if !out.status.success() {
-        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stderr = util::decode_console_bytes(&out.stderr);
         let stderr = stderr.trim();
         let _ = std::fs::remove_file(&dest);
         return Err(if stderr.is_empty() {
@@ -346,6 +368,13 @@ mod tests {
     #[test]
     fn ps_quoting() {
         assert_eq!(ps_quote("C:\\a'b"), "C:\\a''b");
+    }
+
+    #[test]
+    fn revocation_offline_detection() {
+        let real = "curl: (35) schannel: next InitializeSecurityContext failed: CRYPT_E_REVOCATION_OFFLINE (0x80092013)";
+        assert!(needs_no_revoke(real));
+        assert!(!needs_no_revoke("curl: (6) Could not resolve host"));
     }
 
     #[test]
