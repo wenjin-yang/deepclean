@@ -384,6 +384,8 @@ impl App {
             format!("正在卸载「{}」…", util::truncate(&app.name, 24))
         };
         let kind = JobKind::Uninstall;
+        let app_name = app.name.clone();
+        log::write(&format!("开始卸载: {app_name}（force={force}，silent={silent}）"));
         self.spawn_job(kind, label, move |tx, ctx, skip| {
             let killed = procs.len();
             let send = |m: String| {
@@ -682,6 +684,7 @@ impl App {
 
     fn request_uninstall(&mut self, force: bool) {
         if self.job.is_some() {
+            log::write("忽略卸载请求：仍有后台任务在执行");
             return;
         }
         let Some(app) = self.current_app.clone() else {
@@ -2722,19 +2725,22 @@ impl App {
             return;
         }
 
-        // 半透明遮罩，拦截对底层界面的点击
+        // 半透明遮罩，拦截对底层界面的点击；点击空白处即关闭弹窗，
+        // 避免用户以为界面卡死（找不到关闭按钮时点哪里都没反应）。
         let screen = ctx.content_rect();
-        egui::Area::new(egui::Id::unique("deepclean_scan_popup_backdrop"))
+        let backdrop = egui::Area::new(egui::Id::unique("deepclean_scan_popup_backdrop"))
             .order(egui::Order::Foreground)
             .fixed_pos(screen.min)
             .show(ctx, |ui| {
-                ui.allocate_rect(screen, Sense::click());
+                let resp = ui.allocate_rect(screen, Sense::click());
                 ui.painter().rect_filled(
                     screen,
                     0.0,
                     Color32::from_rgba_unmultiplied(0, 0, 0, 150),
                 );
+                resp
             });
+        let backdrop_clicked = backdrop.inner.clicked();
 
         let max_h = (screen.height() * 0.84).max(340.0);
         let count = self.items.len();
@@ -2801,7 +2807,7 @@ impl App {
                     });
             });
         let _ = resp;
-        if close || self.dialog.is_some() {
+        if close || backdrop_clicked || self.dialog.is_some() {
             self.scan_popup = false;
         }
     }
