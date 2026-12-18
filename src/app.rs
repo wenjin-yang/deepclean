@@ -24,8 +24,8 @@ use crate::ui::{
     self, ACCENT, ACCENT_LIGHT, BG_MAIN, BG_MAIN_BOTTOM, BG_MAIN_TOP, BG_SIDEBAR,
     BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_TOP, BG_TOP_HI, BORDER,
     BORDER_STRONG, ButtonKind, CARD, CARD_ALT, CARD_HOVER, CARD_SELECTED, CYAN, FAINT, GREEN,
-    Icon, INPUT_BG, LogoTextures, MUTED, ORANGE, RED, SHADOW_CARD, SHADOW_FLOAT, TEXT, TEXT_SOFT,
-    VIOLET,
+    Icon, INPUT_BG, LogoTextures, MUTED, ORANGE, RED, SHADOW_CARD, SHADOW_FLOAT, SURFACE, TEXT,
+    TEXT_SOFT, VIOLET,
     action_button, alpha, badge, badge_icon, bold, bold_font, check_box, draw_icon, kind_color,
     kind_icon, label_text, mix, paint_app_avatar, paint_hgradient, paint_icon_tile,
     paint_icon_tile_rect, paint_progress_bar, paint_top_highlight, paint_vgradient,
@@ -51,6 +51,7 @@ pub fn run() -> Result<(), String> {
             .with_app_id("deepclean")
             .with_inner_size(size)
             .with_min_inner_size([1040.0, 680.0])
+            .with_transparent(true)
             .with_icon(Arc::new(ui::app_icon())),
         ..Default::default()
     };
@@ -200,6 +201,9 @@ struct App {
     /// 仅在设置 `DEEPCLEAN_QA_SHOT=<目录>` 时启用：自动切换状态并逐张截图，用于界面回归检查。
     qa: Option<QaRun>,
     qa_scroll: f32,
+
+    /// 是否已给窗口应用 Mica/Acrylic 材质背景。
+    backdrop_applied: bool,
 }
 
 struct QaRun {
@@ -281,6 +285,7 @@ impl App {
                 saved: Arc::new(AtomicBool::new(false)),
             }),
             qa_scroll: 0.0,
+            backdrop_applied: false,
         }
     }
 
@@ -1519,9 +1524,9 @@ impl App {
             rect,
             12.0,
             if n.error {
-                Color32::from_rgb(58, 42, 42)
+                Color32::from_rgba_unmultiplied(64, 38, 38, 210)
             } else {
-                Color32::from_rgb(36, 46, 56)
+                Color32::from_rgba_unmultiplied(34, 50, 66, 210)
             },
         );
         p.rect_stroke(
@@ -2770,7 +2775,7 @@ impl App {
             .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(43, 43, 43))
+                    .fill(SURFACE)
                     .stroke(Stroke::new(1.0, BORDER_STRONG))
                     .corner_radius(8.0)
                     .inner_margin(Margin::same(18))
@@ -2861,7 +2866,7 @@ impl App {
             .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
             .frame(
                 egui::Frame::NONE
-                    .fill(Color32::from_rgb(43, 43, 43))
+                    .fill(SURFACE)
                     .stroke(Stroke::new(1.0, BORDER_STRONG))
                     .corner_radius(8.0)
                     .inner_margin(Margin::same(20))
@@ -3254,7 +3259,18 @@ impl App {
 }
 
 impl eframe::App for App {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    /// 窗口背景交给系统材质（Mica/Acrylic）绘制，自身只叠加半透明表面。
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if !self.backdrop_applied {
+            self.backdrop_applied = true;
+            if let Some(hwnd) = winutil::window_hwnd(frame) {
+                winutil::apply_backdrop(hwnd);
+            }
+        }
         self.process_events();
         self.qa_tick(ui.ctx());
 
@@ -3285,7 +3301,7 @@ impl eframe::App for App {
                 .pivot(Align2::CENTER_CENTER)
                 .frame(
                     egui::Frame::NONE
-                        .fill(Color32::from_rgb(43, 43, 43))
+                        .fill(SURFACE)
                         .stroke(Stroke::new(1.0, BORDER_STRONG))
                         .corner_radius(8.0)
                         .inner_margin(Margin::same(16))

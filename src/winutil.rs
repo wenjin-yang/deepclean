@@ -2,7 +2,14 @@
 
 use std::path::Path;
 
+use core::ffi::c_void;
+use windows_sys::Win32::Foundation::FreeLibrary;
 use windows_sys::Win32::Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW};
+use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
+use windows_sys::Win32::Graphics::Dwm::{
+    DWMSBT_MAINWINDOW, DWMSBT_TRANSIENTWINDOW, DWMWA_BORDER_COLOR, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DwmSetWindowAttribute,
+};
 use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
 use windows_sys::Win32::UI::Shell::{IsUserAnAdmin, ShellExecuteW};
 use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
@@ -111,4 +118,111 @@ pub fn attach_parent_console() {
 pub fn move_on_reboot(path: &Path) -> bool {
     let w = wide(&path.to_string_lossy());
     unsafe { MoveFileExW(w.as_ptr(), std::ptr::null(), MOVEFILE_DELAY_UNTIL_REBOOT) != 0 }
+}
+
+#[repr(C)]
+struct AccentPolicy {
+    accent_state: u32,
+    accent_flags: u32,
+    gradient_color: u32,
+    animation_id: u32,
+}
+
+#[repr(C)]
+struct WindowCompositionAttribData {
+    attrib: u32,
+    pv_data: *mut c_void,
+    cb_data: usize,
+}
+
+/// 旧系统回退：调用未公开的 `SetWindowCompositionAttribute` 开启 Acrylic 模糊背景。
+/// （该导出不在 user32.lib 里，只能动态取地址。）
+unsafe fn enable_acrylic(hwnd: *mut c_void) {
+    unsafe {
+        let name = wide("user32.dll");
+        let lib = LoadLibraryW(name.as_ptr());
+        if lib.is_null() {
+            return;
+        }
+        let proc_name = c"SetWindowCompositionAttribute";
+        let proc = GetProcAddress(lib, proc_name.as_ptr() as *const u8);
+        if let Some(func) = proc {
+            let func: unsafe extern "system" fn(*mut c_void, *mut WindowCompositionAttribData) -> i32 =
+                std::mem::transmute(func);
+            let mut policy = AccentPolicy {
+                accent_state: 4, // ACCENT_ENABLE_ACRYLICBLURBEHIND
+                accent_flags: 2,
+                gradient_color: 0xCC1E1D1B, // 0xAABBGGRR
+                animation_id: 0,
+            };
+            let mut data = WindowCompositionAttribData {
+                attrib: 19, // WCA_ACCENT_POLICY
+                pv_data: &mut policy as *mut AccentPolicy as *mut c_void,
+                cb_data: std::mem::size_of::<AccentPolicy>(),
+            };
+            func(hwnd, &mut data);
+        }
+        FreeLibrary(lib);
+    }
+}
+
+
+/// 从 eframe 窗口句柄取出 Win32 HWND。
+pub fn window_hwnd(frame: &eframe::Frame) -> Option<isize> {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let handle = frame.window_handle().ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::Win32(w) => Some(w.hwnd.get()),
+        _ => None,
+    }
+}
+
+/// 让窗口呈现 Windows 11 Fluent 材质：暗色标题栏 + 圆角 + Mica（不可用时回退 Acrylic）。
+pub fn apply_backdrop(hwnd: isize) {
+    let hwnd = hwnd as *mut c_void;
+    if hwnd.is_null() {
+        return;
+    }
+    unsafe {
+        let dark: u32 = 1;
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
+            &dark as *const u32 as *const c_void,
+            4,
+        );
+        let corner: u32 = 2; // DWMWCP_ROUND
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            &corner as *const u32 as *const c_void,
+            4,
+        );
+        let border: u32 = 0x0040_3a36; // COLORREF = 0x00BBGGRR，柔和的深灰描边
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_BORDER_COLOR as u32,
+            &border as *const u32 as *const c_void,
+            4,
+        );
+
+        let mut hr: i32 = -1;
+        // 优先 Acrylic（真实模糊窗口背后的内容，透明感最强），失败再退 Mica。
+        for backdrop in [DWMSBT_TRANSIENTWINDOW, DWMSBT_MAINWINDOW] {
+            let kind = backdrop as u32;
+            hr = DwmSetWindowAttribute(
+                hwnd,
+                DWMWA_SYSTEMBACKDROP_TYPE as u32,
+                &kind as *const u32 as *const c_void,
+                4,
+            );
+            if hr >= 0 {
+                break;
+            }
+        }
+        if hr < 0 {
+            // 旧系统回退：Acrylic 模糊背景。
+            enable_acrylic(hwnd);
+        }
+    }
 }

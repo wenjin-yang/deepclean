@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use eframe::egui::{self, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, pos2, vec2};
 
 use crate::ui::{self, ButtonKind, Icon, LogoTextures};
+use crate::winutil;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Choice {
@@ -21,6 +22,7 @@ struct Prompt {
     logo: LogoTextures,
     result: Arc<AtomicU8>,
     done: bool,
+    backdrop: bool,
 }
 
 impl Prompt {
@@ -31,6 +33,7 @@ impl Prompt {
             logo: ui::load_logo_textures(&cc.egui_ctx),
             result,
             done: false,
+            backdrop: false,
         }
     }
 
@@ -50,7 +53,17 @@ impl Prompt {
 }
 
 impl eframe::App for Prompt {
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+    fn clear_color(&self, _visuals: &egui::Visuals) -> [f32; 4] {
+        [0.0, 0.0, 0.0, 0.0]
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        if !self.backdrop {
+            self.backdrop = true;
+            if let Some(hwnd) = winutil::window_hwnd(frame) {
+                winutil::apply_backdrop(hwnd);
+            }
+        }
         let ctx = ui.ctx().clone();
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.finish(&ctx, Choice::Cancel);
@@ -185,7 +198,7 @@ impl eframe::App for Prompt {
             if ui::action_button(
                 &mut child,
                 Some(Icon::ShieldCheck),
-                "以管理员身份重启",
+                "以管理员身份启动",
                 ButtonKind::Primary,
                 true,
             )
@@ -221,6 +234,7 @@ pub fn run_prompt() -> Choice {
             .with_app_id("deepclean-elevate")
             .with_inner_size([500.0, 262.0])
             .with_resizable(false)
+            .with_transparent(true)
             .with_decorations(false)
             .with_icon(Arc::new(ui::app_icon())),
         ..Default::default()

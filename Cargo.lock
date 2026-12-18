@@ -649,6 +649,7 @@ dependencies = [
  "dirs",
  "eframe",
  "egui_extras",
+ "raw-window-handle",
  "serde",
  "serde_json",
  "sysinfo",
