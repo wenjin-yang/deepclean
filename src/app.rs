@@ -703,7 +703,21 @@ impl App {
         let Some(app) = self.current_app.clone() else {
             return;
         };
-        if uninstall::build(&app, self.silent_uninstall).is_none() {
+        let launch = uninstall::build(&app, self.silent_uninstall);
+        // 卸载程序被手动删掉（安装目录已不存在）时，注册表里的卸载命令就是死的：
+        // 直接退化成扫描清理，而不是抛一个“找不到路径”的错。
+        if let Some(l) = &launch
+            && l.program_missing()
+        {
+            log::write(&format!("卸载程序不存在: {}", l.program));
+            self.notice = Some(Notice::info(format!(
+                "「{}」的卸载程序已不存在（{}），已改为直接扫描残留。",
+                app.name, l.program
+            )));
+            self.start_scan(app);
+            return;
+        }
+        if launch.is_none() {
             if force {
                 self.notice = Some(Notice::info(format!(
                     "「{}」未登记可用的卸载程序，已直接开始扫描残留。",
@@ -2868,7 +2882,17 @@ impl App {
         match dialog {
             Dialog::Uninstall { app, force, procs } => {
                 let silent = self.silent_uninstall;
-                if uninstall::build(&app, silent).is_none() && force {
+                let launch = uninstall::build(&app, silent);
+                let dead = launch.as_ref().is_some_and(|l| l.program_missing());
+                if dead {
+                    let prog = launch.as_ref().map(|l| l.program.clone()).unwrap_or_default();
+                    log::write(&format!("卸载程序不存在: {prog}"));
+                    self.notice = Some(Notice::info(format!(
+                        "「{}」的卸载程序已不存在（{prog}），已改为直接扫描残留。",
+                        app.name
+                    )));
+                    self.start_scan(app);
+                } else if launch.is_none() && force {
                     self.notice = Some(Notice::info(format!(
                         "「{}」未登记可用的卸载程序，已直接开始扫描残留。",
                         app.name
@@ -2907,7 +2931,17 @@ impl App {
                 );
                 ui.add_space(6.0);
                 match &launch {
-                    Some(l) => code_block(ui, None, &l.display(), TEXT, 12.0),
+                    Some(l) => {
+                        code_block(ui, None, &l.display(), TEXT, 12.0);
+                        if l.program_missing() {
+                            ui.add_space(8.0);
+                            inline_warning(
+                                ui,
+                                ORANGE,
+                                "卸载程序已不存在（可能安装目录已被删除）：确认后将跳过卸载，直接扫描并清理残留。",
+                            );
+                        }
+                    }
                     None => inline_warning(
                         ui,
                         ORANGE,

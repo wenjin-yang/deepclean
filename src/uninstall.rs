@@ -15,6 +15,14 @@ pub struct Launch {
 }
 
 impl Launch {
+    /// 卸载程序是否已经不存在（软件目录被手动删掉、安装路径失效等）。
+    ///
+    /// 只对绝对路径做判断；`msiexec` 这类靠系统 PATH 解析的命令不在此列。
+    pub fn program_missing(&self) -> bool {
+        let p = std::path::Path::new(&self.program);
+        p.is_absolute() && !p.exists()
+    }
+
     pub fn display(&self) -> String {
         let mut s = quote_if_needed(&self.program);
         for a in &self.args {
