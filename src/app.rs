@@ -82,7 +82,7 @@ enum BgEvent {
     Fatal(String),
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum JobKind {
     Uninstall,
     Scan,
@@ -345,6 +345,7 @@ impl App {
         self.notes.clear();
         self.scan_app_id = Some(app.id.clone());
         let app_id = app.id.clone();
+        log::write(&format!("开始扫描残留: {}（{}）", app.name, app.id));
         let label = format!("正在扫描「{}」的残留…", util::truncate(&app.name, 24));
         self.spawn_job(JobKind::Scan, label, move |_tx, _ctx, _skip| {
             let res = scan::scan(&app);
@@ -489,6 +490,11 @@ impl App {
                 }
                 BgEvent::ScanDone(app_id, res) => {
                     self.job = None;
+                    log::write(&format!(
+                        "扫描结束: {} 项残留，{} 条提示",
+                        res.items.len(),
+                        res.notes.len()
+                    ));
                     let is_current = self
                         .current_app
                         .as_ref()
@@ -507,6 +513,7 @@ impl App {
                     self.scanned = true;
                     self.scan_popup = true;
                     self.scan_app_id = Some(app_id);
+                    log::write("弹出残留扫描结果窗口");
                     self.status = format!(
                         "扫描完成：发现 {total} 项残留，默认勾选 {checked} 项（约 {}）{}",
                         util::format_size(bytes),
@@ -683,6 +690,12 @@ impl App {
     }
 
     fn request_uninstall(&mut self, force: bool) {
+        log::write(&format!(
+            "请求卸载: force={force} app={:?} job={:?} dialog={:?}",
+            self.current_app.as_ref().map(|a| a.name.clone()),
+            self.job.as_ref().map(|j| format!("{:?}", j.kind)),
+            self.dialog.is_some()
+        ));
         if self.job.is_some() {
             log::write("忽略卸载请求：仍有后台任务在执行");
             return;
@@ -705,6 +718,7 @@ impl App {
             return;
         }
         let procs = uninstall::related_processes(&app);
+        log::write(&format!("打开卸载确认对话框: {}", app.name));
         self.dialog = Some(Dialog::Uninstall { app, force, procs });
     }
 
@@ -2809,6 +2823,10 @@ impl App {
         let _ = resp;
         if close || backdrop_clicked || self.dialog.is_some() {
             self.scan_popup = false;
+            log::write(&format!(
+                "关闭残留扫描窗口（close={close} backdrop={backdrop_clicked} dialog={}）",
+                self.dialog.is_some()
+            ));
         }
     }
 
@@ -2877,11 +2895,13 @@ impl App {
         let outcome = resp.and_then(|r| r.inner).unwrap_or_default();
         if outcome.cancel || !outcome.confirm {
             if outcome.cancel {
+                log::write("对话框：用户取消");
                 self.dialog = None;
             }
             return;
         }
         self.dialog = None;
+        log::write("对话框：用户确认");
         match dialog {
             Dialog::Uninstall { app, force, procs } => {
                 let silent = self.silent_uninstall;
