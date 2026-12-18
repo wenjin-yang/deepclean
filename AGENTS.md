@@ -38,13 +38,24 @@ src/util.rs           路径、大小、日期格式化等通用工具
 src/winutil.rs        Windows API 封装（UAC、消息框、DWM 材质背景等）
 src/elevate.rs        启动时的提权提示窗口（自绘深色 Fluent 对话框）
 src/log.rs            日志（%LOCALAPPDATA%\DeepClean\logs\deepclean.log）
+src/update.rs         应用自身更新：查询 GitHub Releases、下载并自我替换重启
 ```
+
+## 自动更新与发版
+
+- 更新源：`https://api.github.com/repos/wenjin-yang/deepclean/releases/latest`（公开仓库，无需 token）。
+- 网络请求走系统自带的 `curl.exe`（`util::command_hidden` 隐藏控制台），**不要为此引入 HTTP 依赖**；JSON 用已有的 `serde_json` 解析。
+- 启动时静默检查一次（QA 截图模式下不联网）；顶栏有「检查更新」/「更新 x.y.z」按钮。发现新版 → 弹窗展示更新说明 →「下载并更新」→「立即重启并更新」。
+- 自我替换：`update::apply_and_restart` 在临时目录生成 PowerShell 脚本（等当前进程退出 → 循环 `Copy-Item` 覆盖 exe → `Start-Process` 重启 → 写 `apply-result.txt`），主程序随即 `ViewportCommand::Close`。下次启动读 `apply-result.txt` 给出成功/失败提示。
+- 更新临时目录：`std::env::temp_dir()\deepclean-update`（运行时解析，不要写死路径）。
+- **发布流程**：`Cargo.toml` 改版本号 + 提交 → `git tag vX.Y.Z && git push origin vX.Y.Z`；`.github/workflows/release.yml` 会自动 `cargo build --release` 并把 `deepclean-vX.Y.Z.exe` 挂到同名 Release（应用内更新按 `deepclean-<tag>.exe` 优先匹配资产）。
 
 ## 命令行模式
 
 - `DeepClean.exe --list [--all]`：列出已安装软件（`--all` 含系统组件/更新）
 - `DeepClean.exe --scan <关键词> [--json]`：只读扫描指定软件的残留
 - `DeepClean.exe --version` / `--help`
+- `DeepClean.exe --check-update`：查询 GitHub 上是否有新版本（不下载）
 - `--no-elevate`：跳过管理员权限提示
 - 非空参数时会自动附加到父控制台，便于脚本/调试使用。
 

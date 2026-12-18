@@ -388,6 +388,7 @@ pub enum Icon {
     Lock,
     Apps,
     ArrowUpRight,
+    Download,
 }
 
 /// 在 `center` 处以 24×24 网格绘制矢量图标，`sw` 为最终线宽（像素）。
@@ -687,6 +688,11 @@ pub fn draw_icon(painter: &Painter, center: Pos2, size: f32, icon: Icon, color: 
         Icon::ArrowUpRight => {
             line(&[(6.8, 17.2), (17.2, 6.8)]);
             line(&[(8.8, 6.8), (17.2, 6.8), (17.2, 15.2)]);
+        }
+        Icon::Download => {
+            line(&[(12.0, 3.8), (12.0, 14.8)]);
+            line(&[(7.6, 10.4), (12.0, 14.9), (16.4, 10.4)]);
+            line(&[(4.8, 19.4), (19.2, 19.4)]);
         }
     }
 }

@@ -1,0 +1,66 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable, MSVC)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache cargo registry & target
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Prepare asset
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $src = "target/release/deepclean.exe"
+          $dst = "deepclean-$tag.exe"
+          Copy-Item -LiteralPath $src -Destination $dst
+          Get-Item $dst | Select-Object Name, Length
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $asset = "deepclean-$tag.exe"
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          @"
+          DeepClean $tag
+
+          完整安装包下载：`$asset`
+
+          - 校验方式：仓库 Release 页面提供的 SHA256（见下方 Assets）
+          - 应用内「检查更新」会从本 Release 拉取最新版本并自动替换重启
+          "@ | Set-Content -LiteralPath $notesFile -Encoding utf8
+          # 若该 tag 的 Release 已存在则只上传/覆盖资产，否则新建
+          gh release view $tag --repo "${{ github.repository }}" *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create $tag $asset --repo "${{ github.repository }}" --title "DeepClean $tag" --notes-file $notesFile
+          } else {
+            gh release upload $tag $asset --repo "${{ github.repository }}" --clobber
+          }

@@ -32,6 +32,7 @@ use crate::ui::{
     risk_color, small_action_button, stat_tile, text_button, toggle_chip,
 };
 use crate::uninstall::{self, ProcInfo};
+use crate::update::{self, Release};
 use crate::{apps, quarantine, util, winutil};
 
 // ---------------------------------------------------------------------------
@@ -80,6 +81,9 @@ enum BgEvent {
     CleanDone(InstalledApp, Result<CleanReport, String>),
     RestoreDone(PathBuf, RestoreReport),
     PurgeDone(PathBuf, Result<(), String>),
+    /// 查询更新结果 + 是否用户手动触发
+    UpdateChecked(Result<Option<Release>, String>, bool),
+    UpdateDownloaded(Release, Result<PathBuf, String>),
     Fatal(String),
 }
 
@@ -129,6 +133,24 @@ struct DialogOutcome {
 struct Notice {
     text: String,
     error: bool,
+}
+
+/// 应用自身更新状态（顶栏按钮 + 更新详情弹窗共用）。
+enum UpdateState {
+    /// 尚未检查
+    Idle,
+    /// 正在查询 GitHub Releases
+    Checking,
+    /// 已是最新版本
+    UpToDate,
+    /// 发现新版本（尚未下载）
+    Available(Release),
+    /// 正在下载新版本
+    Downloading(Release),
+    /// 已下载完成，等待替换重启
+    Ready(Release, PathBuf),
+    /// 检查或下载失败
+    Error(String),
 }
 
 impl Notice {
@@ -204,6 +226,13 @@ struct App {
 
     /// 是否已给窗口应用 Mica/Acrylic 材质背景。
     backdrop_applied: bool,
+
+    /// 应用自身更新状态。
+    update: UpdateState,
+    /// 是否正在展示更新详情弹窗。
+    update_dialog: bool,
+    /// 启动后的静默检查是否已发起。
+    update_auto_checked: bool,
 }
 
 struct QaRun {
@@ -232,6 +261,7 @@ const QA_SCENES: &[QaScene] = &[
     QaScene { name: "06_clean_report", kind: 6, scroll: 330.0 },
     QaScene { name: "08_scan_popup", kind: 8, scroll: 0.0 },
     QaScene { name: "07_dialog_restore", kind: 7, scroll: 0.0 },
+    QaScene { name: "09_update_dialog", kind: 9, scroll: 0.0 },
 ];
 
 impl App {
@@ -249,6 +279,22 @@ impl App {
             all_apps.len(),
             quarantine.len()
         ));
+        // 上一次自我更新的结果（由更新脚本写入，重启后在这里提示）
+        let notice = update::take_last_result().map(|r| {
+            if r == "ok" {
+                log::write("上次自动更新已成功应用");
+                Notice::info(format!(
+                    "已自动更新到 DeepClean v{}。",
+                    update::current_version()
+                ))
+            } else {
+                let msg = r.trim_start_matches("fail:").trim().to_string();
+                log::write(&format!("上次自动更新失败: {msg}"));
+                Notice::error(format!(
+                    "上次自动更新未能完成：{msg}。可重新检查更新，或手动下载后覆盖程序文件。"
+                ))
+            }
+        });
         Self {
             ctx: cc.egui_ctx.clone(),
             tx,
@@ -272,7 +318,7 @@ impl App {
             job: None,
             dialog: None,
             dialog_ack: false,
-            notice: None,
+            notice,
             last_report: None,
             status,
             show_quarantine: false,
@@ -286,6 +332,9 @@ impl App {
             }),
             qa_scroll: 0.0,
             backdrop_applied: false,
+            update: UpdateState::Idle,
+            update_dialog: false,
+            update_auto_checked: false,
         }
     }
 
@@ -318,6 +367,40 @@ impl App {
                 Err(p) => BgEvent::Fatal(format!("后台任务异常终止：{}", panic_message(&*p))),
             };
             let _ = tx.send(ev);
+            ctx.request_repaint();
+        });
+    }
+
+    /// 后台查询 GitHub Releases（`manual` 为 true 时向用户反馈结果）。
+    fn spawn_update_check(&mut self, manual: bool) {
+        if matches!(
+            self.update,
+            UpdateState::Checking | UpdateState::Downloading(_)
+        ) {
+            return;
+        }
+        self.update = UpdateState::Checking;
+        if manual {
+            log::write("开始检查更新（手动）");
+        }
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let res = update::check_latest();
+            let _ = tx.send(BgEvent::UpdateChecked(res, manual));
+            ctx.request_repaint();
+        });
+    }
+
+    /// 后台下载新版本可执行文件。
+    fn spawn_update_download(&mut self, rel: Release) {
+        self.update = UpdateState::Downloading(rel.clone());
+        log::write(&format!("开始下载新版本 {}", rel.tag));
+        let tx = self.tx.clone();
+        let ctx = self.ctx.clone();
+        std::thread::spawn(move || {
+            let res = update::download(&rel);
+            let _ = tx.send(BgEvent::UpdateDownloaded(rel, res));
             ctx.request_repaint();
         });
     }
@@ -667,6 +750,59 @@ impl App {
                         }
                     }
                 }
+                BgEvent::UpdateChecked(res, manual) => {
+                    match res {
+                        Ok(Some(rel)) => {
+                            log::write(&format!("发现新版本: {}", rel.tag));
+                            self.update = UpdateState::Available(rel.clone());
+                            if manual {
+                                self.notice = Some(Notice::info(format!(
+                                    "发现新版本 {}，点击顶栏「更新 {}」查看详情。",
+                                    rel.tag, rel.version
+                                )));
+                                self.update_dialog = true;
+                            }
+                        }
+                        Ok(None) => {
+                            self.update = UpdateState::UpToDate;
+                            if manual {
+                                log::write("检查更新：已是最新版本");
+                                self.notice = Some(Notice::info(format!(
+                                    "当前已是最新版本（v{}）。",
+                                    update::current_version()
+                                )));
+                            }
+                        }
+                        Err(e) => {
+                            log::write(&format!("检查更新失败: {e}"));
+                            if manual {
+                                self.update = UpdateState::Error(e.clone());
+                                self.notice = Some(Notice::error(format!(
+                                    "检查更新失败：{e}。可手动在浏览器打开 https://github.com/wenjin-yang/deepclean/releases 下载。"
+                                )));
+                            } else {
+                                // 启动时的静默检查失败就不打扰用户了
+                                self.update = UpdateState::Idle;
+                            }
+                        }
+                    }
+                }
+                BgEvent::UpdateDownloaded(rel, res) => match res {
+                    Ok(path) => {
+                        log::write(&format!("新版本已下载: {}", path.display()));
+                        let msg = format!(
+                            "新版本 {} 已下载完成，点击顶栏「更新 {}」完成安装。",
+                            rel.tag, rel.version
+                        );
+                        self.update = UpdateState::Ready(rel, path);
+                        self.notice = Some(Notice::info(msg));
+                    }
+                    Err(e) => {
+                        log::write(&format!("下载新版本失败: {e}"));
+                        self.update = UpdateState::Available(rel);
+                        self.notice = Some(Notice::error(format!("下载更新失败：{e}")));
+                    }
+                },
             }
         }
     }
@@ -842,6 +978,8 @@ impl App {
         self.show_quarantine = false;
         self.group_open = [true; 7];
         self.qa_scroll = 0.0;
+        self.update = UpdateState::Idle;
+        self.update_dialog = false;
         self.status = "在左侧选择软件开始卸载或扫描残留。".to_string();
     }
 
@@ -938,6 +1076,11 @@ impl App {
                 self.quarantine = qa_quarantine_entries();
                 self.show_quarantine = true;
             }
+            9 => {
+                self.qa_reset();
+                self.update = UpdateState::Available(qa_release());
+                self.update_dialog = true;
+            }
             _ => {}
         }
     }
@@ -951,6 +1094,7 @@ impl App {
         let mut refresh_clicked = false;
         let mut open_quarantine = false;
         let mut open_log = false;
+        let mut update_clicked = false;
         egui::Panel::top("top_bar")
             .frame(egui::Frame::NONE.fill(BG_TOP))
             .show(ui, |ui| {
@@ -1046,9 +1190,63 @@ impl App {
                                     true,
                                 )
                                 .on_hover_text("查看、还原或永久删除隔离备份")
-                                .clicked()
+                                    .clicked()
                                 {
                                     open_quarantine = true;
+                                }
+                                ui.add_space(2.0);
+                                match &self.update {
+                                    UpdateState::Checking => {
+                                        small_action_button(
+                                            ui,
+                                            Some(Icon::Download),
+                                            "检查中…",
+                                            ButtonKind::Ghost,
+                                            false,
+                                        )
+                                        .on_hover_text("正在查询 GitHub 上的最新版本…");
+                                    }
+                                    UpdateState::Available(rel)
+                                    | UpdateState::Downloading(rel)
+                                    | UpdateState::Ready(rel, _) => {
+                                        let label = if matches!(
+                                            self.update,
+                                            UpdateState::Ready(_, _)
+                                        ) {
+                                            format!("安装更新 {}", rel.version)
+                                        } else {
+                                            format!("更新 {}", rel.version)
+                                        };
+                                        if small_action_button(
+                                            ui,
+                                            Some(Icon::Download),
+                                            &label,
+                                            ButtonKind::AccentTinted,
+                                            true,
+                                        )
+                                        .on_hover_text(format!(
+                                            "发现新版本 {}，点击查看更新内容",
+                                            rel.tag
+                                        ))
+                                        .clicked()
+                                        {
+                                            update_clicked = true;
+                                        }
+                                    }
+                                    _ => {
+                                        if small_action_button(
+                                            ui,
+                                            Some(Icon::Refresh),
+                                            "检查更新",
+                                            ButtonKind::Ghost,
+                                            true,
+                                        )
+                                        .on_hover_text("检查 GitHub 上是否有更新的 DeepClean 版本")
+                                        .clicked()
+                                        {
+                                            update_clicked = true;
+                                        }
+                                    }
                                 }
                                 ui.add_space(8.0);
 
@@ -1133,6 +1331,17 @@ impl App {
                 .unwrap_or_else(util::log_dir);
             let _ = std::fs::create_dir_all(&dir);
             util::open_folder(&dir);
+        }
+        if update_clicked {
+            let has_release = matches!(
+                self.update,
+                UpdateState::Available(_) | UpdateState::Downloading(_) | UpdateState::Ready(_, _)
+            );
+            if has_release {
+                self.update_dialog = true;
+            } else {
+                self.spawn_update_check(true);
+            }
         }
     }
 
@@ -2841,6 +3050,212 @@ impl App {
     // 确认对话框
     // -----------------------------------------------------------------------
 
+    fn update_dialog_ui(&mut self, ctx: &egui::Context) {
+        if !self.update_dialog {
+            return;
+        }
+        enum Action {
+            None,
+            Close,
+            Download(Release),
+            Apply(PathBuf),
+        }
+        let mut action = Action::None;
+        let modal = egui::Modal::new(egui::Id::unique("deepclean_update_dialog"))
+            .backdrop_color(Color32::from_rgba_unmultiplied(0, 0, 0, 150))
+            .frame(
+                egui::Frame::NONE
+                    .fill(SURFACE)
+                    .stroke(Stroke::new(1.0, BORDER_STRONG))
+                    .corner_radius(8.0)
+                    .inner_margin(Margin::same(20))
+                    .shadow(SHADOW_FLOAT),
+            )
+            .show(ctx, |ui| {
+                ui.set_min_width(520.0);
+                ui.set_max_width(520.0);
+                ui.style_mut().interaction.selectable_labels = false;
+                let (rel, ready, downloading) = match &self.update {
+                    UpdateState::Available(rel) => (rel.clone(), None, false),
+                    UpdateState::Downloading(rel) => (rel.clone(), None, true),
+                    UpdateState::Ready(rel, path) => (rel.clone(), Some(path.clone()), false),
+                    UpdateState::Error(msg) => {
+                        dialog_header(ui, Icon::Alert, RED, "更新失败", "无法完成更新");
+                        ui.add_space(12.0);
+                        inline_warning(ui, RED, msg);
+                        ui.add_space(16.0);
+                        dialog_footer(ui, |ui| {
+                            if action_button(ui, None, "关闭", ButtonKind::Neutral, true).clicked()
+                            {
+                                action = Action::Close;
+                            }
+                        });
+                        return;
+                    }
+                    _ => {
+                        action = Action::Close;
+                        return;
+                    }
+                };
+
+                dialog_header(
+                    ui,
+                    Icon::Download,
+                    ACCENT,
+                    "发现新版本",
+                    &format!(
+                        "v{} → v{}",
+                        update::current_version(),
+                        rel.version
+                    ),
+                );
+                ui.add_space(10.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                    badge_icon(ui, &format!("最新版本 {}", rel.tag), ACCENT, Icon::Tag);
+                    if rel.size > 0 {
+                        badge_icon(
+                            ui,
+                            &format!("安装包 {}", util::format_size(rel.size)),
+                            CYAN,
+                            Icon::Box,
+                        );
+                    }
+                    if !rel.published_at.is_empty() {
+                        let date = rel.published_at.get(..10).unwrap_or(&rel.published_at);
+                        badge_icon(ui, &format!("发布于 {date}"), MUTED, Icon::Clock);
+                    }
+                });
+                ui.add_space(10.0);
+
+                // 更新说明（Markdown 原文简化展示）
+                let body = rel.body.trim();
+                if !body.is_empty() {
+                    ui.label(bold("更新说明", 13.5, TEXT));
+                    ui.add_space(4.0);
+                    egui::ScrollArea::vertical()
+                        .id_salt("deepclean_update_notes")
+                        .max_height(180.0)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for line in body.lines() {
+                                let t = line.trim_end();
+                                if t.trim().is_empty() {
+                                    ui.add_space(4.0);
+                                } else if let Some(h) = t.strip_prefix('#') {
+                                    ui.label(bold(h.trim_start_matches('#').trim(), 13.0, TEXT));
+                                } else if let Some(b) = t
+                                    .trim_start()
+                                    .strip_prefix("- ")
+                                    .or_else(|| t.trim_start().strip_prefix("* "))
+                                {
+                                    ui.add(
+                                        egui::Label::new(label_text(
+                                            format!("·  {}", b.trim()),
+                                            12.3,
+                                            TEXT_SOFT,
+                                        ))
+                                        .wrap()
+                                        .selectable(false),
+                                    );
+                                } else {
+                                    ui.add(
+                                        egui::Label::new(label_text(t.trim(), 12.3, TEXT_SOFT))
+                                            .wrap()
+                                            .selectable(false),
+                                    );
+                                }
+                            }
+                        });
+                    ui.add_space(8.0);
+                }
+
+                if downloading {
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(14.0).color(ACCENT));
+                        ui.add_space(2.0);
+                        ui.label(label_text("正在下载新版本…", 12.5, ACCENT_LIGHT));
+                    });
+                } else if ready.is_some() {
+                    ui.horizontal(|ui| {
+                        let (r, _) = ui.allocate_exact_size(vec2(16.0, 18.0), Sense::hover());
+                        draw_icon(ui.painter(), r.center(), 15.0, Icon::CheckCircle, GREEN, 1.7);
+                        ui.add(
+                            egui::Label::new(label_text(
+                                "下载完成：点击「立即重启并更新」将自动替换当前程序并重新启动。",
+                                12.3,
+                                TEXT_SOFT,
+                            ))
+                            .wrap()
+                            .selectable(false),
+                        );
+                    });
+                } else {
+                    ui.label(label_text(
+                        "点击「下载并更新」后将下载新版本，并在重启时自动替换当前程序。",
+                        12.3,
+                        MUTED,
+                    ));
+                }
+
+                ui.add_space(16.0);
+                dialog_footer(ui, |ui| {
+                    if let Some(path) = &ready {
+                        if action_button(
+                            ui,
+                            Some(Icon::Download),
+                            "立即重启并更新",
+                            ButtonKind::Primary,
+                            true,
+                        )
+                        .clicked()
+                        {
+                            action = Action::Apply(path.clone());
+                        }
+                    } else if downloading {
+                        if action_button(ui, None, "后台下载", ButtonKind::Neutral, true).clicked() {
+                            action = Action::Close;
+                        }
+                    } else if action_button(
+                        ui,
+                        Some(Icon::Download),
+                        "下载并更新",
+                        ButtonKind::Primary,
+                        true,
+                    )
+                    .clicked()
+                    {
+                        action = Action::Download(rel.clone());
+                    }
+                    if !matches!(action, Action::Apply(_)) && !downloading
+                        && action_button(ui, None, "稍后", ButtonKind::Neutral, true).clicked()
+                    {
+                        action = Action::Close;
+                    }
+                });
+            });
+        let dismissed = modal.should_close();
+        if dismissed || matches!(action, Action::Close) {
+            self.update_dialog = false;
+        }
+        match action {
+            Action::Download(rel) => self.spawn_update_download(rel),
+            Action::Apply(path) => match update::apply_and_restart(&path) {
+                Ok(()) => {
+                    log::write("启动自我更新脚本，即将退出并重新启动");
+                    self.update_dialog = false;
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+                Err(e) => {
+                    log::write(&format!("启动自我更新失败: {e}"));
+                    self.notice = Some(Notice::error(format!("无法开始更新：{e}")));
+                }
+            },
+            _ => {}
+        }
+    }
+
     fn dialogs_ui(&mut self, ctx: &egui::Context) {
         let Some(dialog) = self.dialog.clone() else {
             return;
@@ -3274,6 +3689,14 @@ impl eframe::App for App {
         self.process_events();
         self.qa_tick(ui.ctx());
 
+        // 启动后静默检查一次更新（QA 截图模式下不联网）
+        if !self.update_auto_checked {
+            self.update_auto_checked = true;
+            if self.qa.is_none() {
+                self.spawn_update_check(false);
+            }
+        }
+
         let win_rect = ui.max_rect();
         self.top_bar(ui);
         self.app_list_panel(ui);
@@ -3367,6 +3790,9 @@ impl eframe::App for App {
 
         // 确认对话框
         self.dialogs_ui(&ctx);
+
+        // 应用自身更新弹窗
+        self.update_dialog_ui(&ctx);
 
         if self.job.is_some() {
             ui.ctx().request_repaint_after(Duration::from_millis(40));
@@ -4224,6 +4650,17 @@ fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
             false,
         ),
     ]
+}
+
+fn qa_release() -> Release {
+    Release {
+        tag: "v0.1.1".to_string(),
+        version: "0.1.1".to_string(),
+        body: "## 修复\n- 修复了某些情况下扫描结果重复统计的问题\n- 并行了卸载后残留扫描的速度\n\n## 新增\n- 新增应用内自动更新\n- 新增管理员权限自绘对话框".to_string(),
+        published_at: "2026-01-08T10:12:00Z".to_string(),
+        url: "https://example.com/deepclean-v0.1.1.exe".to_string(),
+        size: 9_650_000,
+    }
 }
 
 fn qa_notes() -> Vec<String> {

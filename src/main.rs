@@ -12,6 +12,7 @@ mod reg;
 mod scan;
 mod ui;
 mod uninstall;
+mod update;
 mod util;
 mod winutil;
 
@@ -45,6 +46,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             "--scan" => return cli_scan(&args),
+            "--check-update" => return cli_check_update(),
             "--help" | "-h" => {
                 print_help();
                 return ExitCode::SUCCESS;
@@ -85,6 +87,7 @@ fn print_help() {
            DeepClean.exe --list [--all]  列出已安装软件（--all 含系统组件/更新）\n  \
            DeepClean.exe --scan <关键词> [--json]\n  \
                                          扫描指定软件的残留（只读，不执行清理）\n  \
+           DeepClean.exe --check-update  检查 GitHub 上是否有新版本\n  \
            DeepClean.exe --version       显示版本\n\n\
          图形界面说明:\n  \
            1. 左侧选择软件 → 点击「卸载软件」运行官方卸载程序\n  \
@@ -93,6 +96,34 @@ fn print_help() {
            4. 也可选择「永久删除」（不可恢复）\n",
         env!("CARGO_PKG_VERSION")
     );
+}
+
+fn cli_check_update() -> ExitCode {
+    println!("当前版本: {}", env!("CARGO_PKG_VERSION"));
+    match update::check_latest() {
+        Ok(Some(rel)) => {
+            println!(
+                "发现新版本: {}（{}，发布于 {}）",
+                rel.tag,
+                util::format_size(rel.size),
+                if rel.published_at.is_empty() {
+                    "-"
+                } else {
+                    rel.published_at.get(..10).unwrap_or(&rel.published_at)
+                }
+            );
+            println!("下载地址: {}", rel.url);
+            ExitCode::SUCCESS
+        }
+        Ok(None) => {
+            println!("已是最新版本。");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("检查更新失败: {e}");
+            ExitCode::from(1)
+        }
+    }
 }
 
 fn cli_list(all: bool) {
