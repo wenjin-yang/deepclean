@@ -3077,7 +3077,7 @@ fn space_entry_row(
         pos2(text_left, rect.top() + 15.0),
         Align2::LEFT_CENTER,
         util::truncate(&e.name, name_budget),
-        bold_font(12.6),
+        FontId::proportional(12.6),
         name_color,
     );
 
@@ -3114,7 +3114,7 @@ fn space_entry_row(
         pos2(right_edge, rect.top() + 16.0),
         Align2::RIGHT_CENTER,
         util::format_size(e.size),
-        bold_font(12.6),
+        FontId::proportional(12.6),
         if hovered { ACCENT_LIGHT } else { TEXT },
     );
     p.text(
