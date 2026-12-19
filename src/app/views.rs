@@ -2510,11 +2510,7 @@ impl App {
                             ui.label(label_text(
                                 format!(
                                     "正在{} {} …",
-                                    if showing_cached {
-                                        "刷新"
-                                    } else {
-                                        "统计"
-                                    },
+                                    if showing_cached { "刷新" } else { "统计" },
                                     util::truncate(&scanning.display().to_string(), 46)
                                 ),
                                 12.2,
@@ -2630,20 +2626,22 @@ impl App {
                     Icon::Box,
                     CYAN,
                     "占用排行",
-                    Some("点击目录行进入下一级"),
+                    Some("按占用空间排序 · 点击目录行进入下一级"),
                 );
                 ui.add_space(8.0);
                 egui::Frame::NONE
                     .fill(CARD)
                     .stroke(Stroke::new(1.0, BORDER))
                     .corner_radius(6.0)
-                    .inner_margin(Margin::same(8))
+                    .inner_margin(Margin::symmetric(6, 4))
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.spacing_mut().item_spacing.y = 0.0;
+                        space_list_header(ui);
                         let mut row_click: Option<PathBuf> = None;
+                        let last = scan.entries.len().saturating_sub(1);
                         for (idx, e) in scan.entries.iter().enumerate() {
-                            if space_entry_row(ui, idx, e, scan.total_size) {
+                            if space_entry_row(ui, idx, e, scan.total_size, idx == last) {
                                 row_click = Some(e.path.clone());
                             }
                         }
@@ -2958,55 +2956,200 @@ fn treemap_layout(area: Rect, entries: &[(usize, f64)]) -> Vec<(usize, Rect)> {
     out
 }
 
-/// 占用排行列表行（目录可点击进入下一级），返回是否被点击。
-fn space_entry_row(ui: &mut egui::Ui, idx: usize, e: &space::SpaceEntry, total: u64) -> bool {
+/// 占用排行列表的表头行。
+fn space_list_header(ui: &mut egui::Ui) {
     let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-    let clickable = e.is_dir && !e.is_aggregate;
-    let resp = if clickable {
-        ui.interact(rect, ui.scope_id().with(("space_row", idx)), Sense::click())
-    } else {
-        ui.interact(rect, ui.scope_id().with(("space_row", idx)), Sense::hover())
-    };
-    let hovered = resp.hovered() && clickable;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
     let p = ui.painter();
-    if hovered {
-        p.rect_filled(rect, 4.0, CARD_HOVER);
-    }
-    let color = space_entry_color(idx, e);
-    let dot = Rect::from_center_size(pos2(rect.left() + 10.0, rect.center().y), vec2(8.0, 8.0));
-    p.rect_filled(dot, 2.0, color);
-    let name_w = (rect.width() - 22.0 - 190.0).max(60.0);
-    let budget = ((name_w / 11.5).max(4.0)) as usize;
+    let y = rect.center().y;
     p.text(
-        pos2(rect.left() + 20.0, rect.center().y),
+        pos2(rect.left() + 66.0, y),
         Align2::LEFT_CENTER,
-        util::truncate(&e.name, budget),
-        bold_font(12.0),
-        if e.is_aggregate { MUTED } else { TEXT },
+        "条目",
+        FontId::proportional(10.8),
+        FAINT,
     );
+    p.text(
+        pos2(rect.right() - 30.0, y),
+        Align2::RIGHT_CENTER,
+        "占用空间 · 占比",
+        FontId::proportional(10.8),
+        FAINT,
+    );
+    p.hline(
+        rect.x_range(),
+        rect.bottom() - 0.5,
+        Stroke::new(1.0, alpha(TEXT, 16)),
+    );
+}
+
+/// 占用排行列表行（目录可点击进入下一级），返回是否被点击。
+/// 布局参考 Argus 列表风格：序号 + 图标底块 + 名称/副标题 + 右侧大小与占比 + 底部比例条。
+fn space_entry_row(
+    ui: &mut egui::Ui,
+    idx: usize,
+    e: &space::SpaceEntry,
+    total: u64,
+    last: bool,
+) -> bool {
+    let width = ui.available_width();
+    let row_h = 50.0;
+    let (rect, _) = ui.allocate_exact_size(vec2(width, row_h), Sense::hover());
+    let clickable = e.is_dir && !e.is_aggregate;
+    let resp = ui.interact(
+        rect,
+        ui.scope_id().with(("space_row", idx)),
+        if clickable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let hovered = resp.hovered() && clickable;
     let share = if total > 0 {
-        e.size as f64 / total as f64 * 100.0
+        e.size as f64 / total as f64
     } else {
         0.0
     };
+    let p = ui.painter();
+    if hovered {
+        p.rect_filled(rect.shrink2(vec2(0.0, 2.0)), 5.0, CARD_HOVER);
+    }
+
+    // 序号
+    let rank = if e.is_aggregate {
+        "--".to_string()
+    } else {
+        format!("{:02}", idx + 1)
+    };
     p.text(
-        pos2(rect.right() - 8.0, rect.center().y),
-        Align2::RIGHT_CENTER,
-        format!(
-            "{}  ·  {:.1}%  ·  {} 个文件",
-            util::format_size(e.size),
-            share,
-            e.file_count
-        ),
-        FontId::proportional(11.2),
-        if hovered { ACCENT_LIGHT } else { TEXT_SOFT },
+        pos2(rect.left() + 12.0, rect.center().y),
+        Align2::CENTER_CENTER,
+        rank,
+        FontId::monospace(10.8),
+        if idx < 3 && !e.is_aggregate {
+            ACCENT_LIGHT
+        } else {
+            FAINT
+        },
     );
+
+    // 图标底块（中性深灰底 + 细描边，目录用强调蓝图标）
+    let tile = Rect::from_min_size(
+        pos2(rect.left() + 26.0, rect.center().y - 14.0),
+        vec2(28.0, 28.0),
+    );
+    let (tile_fill, tile_stroke, icon_color) = if e.is_aggregate {
+        (CARD_ALT, BORDER, MUTED)
+    } else if e.is_dir {
+        (alpha(ACCENT, 22), alpha(ACCENT, 70), ACCENT_LIGHT)
+    } else {
+        (CARD_ALT, BORDER, TEXT_SOFT)
+    };
+    p.rect(
+        tile,
+        6.0,
+        tile_fill,
+        Stroke::new(1.0, tile_stroke),
+        StrokeKind::Inside,
+    );
+    let icon = if e.is_aggregate {
+        Icon::Box
+    } else if e.is_dir {
+        Icon::Folder
+    } else {
+        Icon::FileText
+    };
+    draw_icon(p, tile.center(), 15.0, icon, icon_color, 1.4);
+
+    let text_left = tile.right() + 12.0;
+    let right_edge = rect.right() - 30.0;
+    let name_right = right_edge - 92.0;
+    let name_budget = (((name_right - text_left) / 12.0).max(4.0)) as usize;
+    let name_color = if e.is_aggregate {
+        MUTED
+    } else if hovered {
+        ACCENT_LIGHT
+    } else {
+        TEXT
+    };
+    p.text(
+        pos2(text_left, rect.top() + 15.0),
+        Align2::LEFT_CENTER,
+        util::truncate(&e.name, name_budget),
+        bold_font(12.6),
+        name_color,
+    );
+
+    let kind_tag = if e.is_aggregate {
+        "其余较小条目已合并".to_string()
+    } else if e.is_dir {
+        format!("{} 个文件 · 目录", e.file_count)
+    } else {
+        "文件".to_string()
+    };
+    p.text(
+        pos2(text_left, rect.top() + 32.0),
+        Align2::LEFT_CENTER,
+        kind_tag,
+        FontId::proportional(11.0),
+        MUTED,
+    );
+
+    // 比例条（横向贯穿名称区域，长度按占当前目录比例）
+    let bar_rect = Rect::from_min_size(
+        pos2(text_left, rect.top() + 42.0),
+        vec2((name_right - text_left).max(20.0), 3.0),
+    );
+    paint_progress_bar(
+        p,
+        bar_rect,
+        share as f32,
+        alpha(TEXT, 18),
+        if e.is_aggregate { MUTED } else { ACCENT },
+    );
+
+    // 右侧：大小 + 占比
+    p.text(
+        pos2(right_edge, rect.top() + 16.0),
+        Align2::RIGHT_CENTER,
+        util::format_size(e.size),
+        bold_font(12.6),
+        if hovered { ACCENT_LIGHT } else { TEXT },
+    );
+    p.text(
+        pos2(right_edge, rect.top() + 33.0),
+        Align2::RIGHT_CENTER,
+        format!("{:.1}%", share * 100.0),
+        FontId::monospace(10.8),
+        MUTED,
+    );
+
+    if clickable {
+        draw_icon(
+            p,
+            pos2(rect.right() - 14.0, rect.center().y),
+            12.0,
+            Icon::ChevronRight,
+            if hovered { ACCENT } else { FAINT },
+            1.4,
+        );
+    }
+
+    if !last {
+        p.hline(
+            text_left..=rect.right() - 8.0,
+            rect.bottom() - 0.5,
+            Stroke::new(1.0, alpha(TEXT, 12)),
+        );
+    }
+
     let tip = format!(
-        "{}\n{}\n{} · {} 个文件{}",
+        "{}\n{}\n{} · {:.1}% · {} 个文件{}",
         e.name,
         e.path.display(),
         util::format_size(e.size),
+        share * 100.0,
         e.file_count,
         if clickable {
             "\n点击进入下一级"
