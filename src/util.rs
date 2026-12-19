@@ -856,8 +856,26 @@ mod tests {
     fn decode_console_bytes_handles_utf8_and_acp() {
         assert_eq!(decode_console_bytes(b"plain ascii"), "plain ascii");
         assert_eq!(decode_console_bytes("中文".as_bytes()), "中文");
-        // 简体中文 Windows 的 GBK 字节串：“下载失败”
-        assert_eq!(decode_console_bytes(&[0xCF, 0xC2, 0xD4, 0xD8, 0xCA, 0xA7, 0xB0, 0xDC]), "下载失败");
+        // GBK 字节串：“下载失败”
+        let gbk = [0xCF, 0xC2, 0xD4, 0xD8, 0xCA, 0xA7, 0xB0, 0xDC];
+        #[cfg(windows)]
+        {
+            // GBK 解码器本身必须正确（不依赖当前系统的 ANSI 代码页）
+            assert_eq!(mb_to_string(936, &gbk).as_deref(), Some("下载失败"));
+            // 非 UTF-8 字节优先按系统 ANSI 代码页解码（若产生替换字符则回退 GBK）；
+            // CI 上是英文 Windows（ACP=1252），结果随代码页变化。
+            let acp = unsafe { windows_sys::Win32::Globalization::GetACP() };
+            let expected = match mb_to_string(acp as u32, &gbk) {
+                Some(s) if !s.contains('\u{FFFD}') => s,
+                _ => "下载失败".to_string(),
+            };
+            assert_eq!(decode_console_bytes(&gbk), expected);
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = gbk;
+            assert!(decode_console_bytes(&[0xCF, 0xC2]).contains('\u{FFFD}'));
+        }
     }
 
     #[test]
