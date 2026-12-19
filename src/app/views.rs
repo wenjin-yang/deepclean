@@ -2269,13 +2269,20 @@ impl App {
                             do_close = true;
                         }
                         ui.add_space(2.0);
+                        let refresh_enabled = self.job.is_none()
+                            || self
+                                .job
+                                .as_ref()
+                                .map(|j| matches!(j.kind, JobKind::SpaceScan))
+                                .unwrap_or(false);
                         if action_button(
                             ui,
                             Some(Icon::Refresh),
-                            "刷新磁盘",
+                            "刷新当前",
                             ButtonKind::Neutral,
-                            self.job.is_none(),
+                            refresh_enabled,
                         )
+                        .on_hover_text("重新统计当前所在目录的占用（不清空其他已缓存目录）")
                         .clicked()
                         {
                             do_refresh = true;
@@ -2423,7 +2430,7 @@ impl App {
                     util::format_size(d.free),
                     ratio * 100.0
                 );
-                if resp.on_hover_text(tip).clicked() && !busy_space {
+                if resp.on_hover_text(tip).clicked() {
                     pick_drive = Some((d.letter.clone(), d.root.clone()));
                 }
             }
@@ -2478,15 +2485,12 @@ impl App {
         // ----- 扫描状态 / 当前目录结果 -----
         if busy_space {
             let (pf, pb, pd) = self.space_progress;
-            let scanning = self
-                .space_scanning_path
-                .clone()
-                .unwrap_or_default();
+            let scanning = self.space_scanning_path.clone().unwrap_or_default();
             let showing_cached = self.space_scan.is_some();
             let cached_note = if showing_cached {
                 match &self.space_stamp {
-                    Some(st) => format!("（下方先展示 {st} 的缓存结果）"),
-                    None => "（下方先展示缓存结果）".to_string(),
+                    Some(st) => format!("（下方先展示上次结果 {st}）"),
+                    None => "（下方先展示上次结果）".to_string(),
                 }
             } else {
                 "（完成的目录会逐步出现）".to_string()
@@ -2506,7 +2510,11 @@ impl App {
                             ui.label(label_text(
                                 format!(
                                     "正在{} {} …",
-                                    if showing_cached { "后台刷新" } else { "统计" },
+                                    if showing_cached {
+                                        "刷新"
+                                    } else {
+                                        "统计"
+                                    },
                                     util::truncate(&scanning.display().to_string(), 46)
                                 ),
                                 12.2,
@@ -2673,22 +2681,21 @@ impl App {
                 });
         }
 
-        if busy_space {
-            // 扫描/后台刷新期间忽略切换磁盘与进入子目录，避免当前任务被丢弃；关闭始终可用。
-            pick_drive = None;
-            nav_to = None;
-            do_refresh = false;
-        }
         if do_close {
             self.show_space = false;
         }
         if do_refresh {
-            self.space_cache.clear();
-            self.space_stamp = None;
             self.refresh_drives();
-            if let Some(root) = self.selected_drive_root() {
-                self.space_scan = None;
-                self.start_space_scan(root);
+            // 只刷新当前所在目录：让其自身与旧子目录预览缓存失效，不清空其他目录缓存。
+            let cur = self
+                .space_scan
+                .as_ref()
+                .map(|s| s.path.clone())
+                .or_else(|| self.space_scanning_path.clone())
+                .or_else(|| self.selected_drive_root());
+            if let Some(cur) = cur {
+                self.invalidate_space_dir(&cur);
+                self.start_space_scan(cur);
             }
         }
         if let Some((letter, root)) = pick_drive {

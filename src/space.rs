@@ -61,6 +61,8 @@ pub struct ScanOutcome {
     pub scan: DirScan,
     /// 直接子目录的占用概览（已算好，点击进入时可立即命中山缓存）。
     pub preview: Vec<DirScan>,
+    /// 扫描是否因取消而提前结束（此时结果不完整）。
+    pub cancelled: bool,
 }
 
 /// 扫描过程中的增量更新（用于界面展示进度与逐步冒出的结果）。
@@ -512,6 +514,7 @@ pub fn scan_dir_deep_with(
                     ..Default::default()
                 },
                 preview: Vec::new(),
+                cancelled: false,
             };
         }
     };
@@ -577,11 +580,7 @@ pub fn scan_dir_deep_with(
                 .unwrap_or(4)
                 .clamp(1, 12)
         });
-    let queue_empty = ctx
-        .state
-        .lock()
-        .map(|g| g.queue.is_empty())
-        .unwrap_or(true);
+    let queue_empty = ctx.state.lock().map(|g| g.queue.is_empty()).unwrap_or(true);
     if workers <= 1 || queue_empty {
         // 单线程：直接在主线程跑完队列。
         worker_loop(&ctx);
@@ -593,10 +592,7 @@ pub fn scan_dir_deep_with(
             }
         });
     }
-    let ScanState { tops, .. } = ctx
-        .state
-        .into_inner()
-        .unwrap_or_else(|e| e.into_inner());
+    let ScanState { tops, .. } = ctx.state.into_inner().unwrap_or_else(|e| e.into_inner());
 
     let mut all = all_files;
     let mut preview = Vec::with_capacity(tops.len());
@@ -633,14 +629,14 @@ pub fn scan_dir_deep_with(
             is_aggregate: false,
         });
     }
-    let total_size: u64 = all
-        .iter()
-        .filter(|e| !e.is_aggregate)
-        .map(|e| e.size)
-        .sum();
+    let total_size: u64 = all.iter().filter(|e| !e.is_aggregate).map(|e| e.size).sum();
     let total_files: usize = all.iter().map(|e| e.file_count).sum();
     let scan = finish_scan(dir, total_size, total_files, 0, all);
-    ScanOutcome { scan, preview }
+    ScanOutcome {
+        scan,
+        preview,
+        cancelled: cancel.load(Ordering::Relaxed),
+    }
 }
 
 /// 扫描一个目录的直接子项占用（只取主结果，丢弃预览）。
@@ -940,8 +936,22 @@ mod tests {
         assert_eq!(back.saved_at, "2026-12-19 10:24:08");
         assert_eq!(back.scan.total_size, 123);
         assert_eq!(back.scan.entries[0].path, PathBuf::from(r"C:\Users"));
-        assert_eq!(drive_letter_of(Path::new(r"C:\Users")), Some("C:".to_string()));
+        assert_eq!(
+            drive_letter_of(Path::new(r"C:\Users")),
+            Some("C:".to_string())
+        );
         assert_eq!(drive_letter_of(Path::new("relative")), None);
+    }
+
+    #[test]
+    fn cancelled_scan_reports_cancelled() {
+        let root = scratch("cancel");
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("sub").join("x.bin"), vec![0u8; 10]).unwrap();
+        let cancel = AtomicBool::new(true);
+        let out = scan_dir_deep_with(&root, &cancel, &|_| {});
+        assert!(out.cancelled);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

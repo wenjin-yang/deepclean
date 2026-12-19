@@ -1,7 +1,7 @@
 //! 图形界面（egui / eframe 0.38）。
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -87,8 +87,8 @@ enum BgEvent {
     CleanDone(InstalledApp, Result<CleanReport, String>),
     DiskScanDone(DiskScan),
     DiskCleanDone(DiskCleanReport),
-    SpaceScanDone(space::ScanOutcome),
-    SpaceUpdate(PathBuf, space::ScanUpdate),
+    SpaceScanDone(u64, space::ScanOutcome),
+    SpaceUpdate(u64, PathBuf, space::ScanUpdate),
     RestoreDone(PathBuf, RestoreReport),
     PurgeDone(PathBuf, Result<(), String>),
     /// 查询更新结果 + 是否用户手动触发
@@ -264,6 +264,8 @@ struct App {
     space_progress: (usize, u64, usize),
     /// 当前展示结果的扫描时间戳。
     space_stamp: Option<String>,
+    /// 空间扫描任务序号（用于丢弃已取消/过期的任务事件）。
+    space_job_seq: u64,
 
     /// 仅在设置 `DEEPCLEAN_QA_SHOT=<目录>` 时启用：自动切换状态并逐张截图，用于界面回归检查。
     qa: Option<QaRun>,
@@ -467,6 +469,7 @@ impl App {
             space_partial: Vec::new(),
             space_progress: (0, 0, 0),
             space_stamp: None,
+            space_job_seq: 0,
             qa: std::env::var_os("DEEPCLEAN_QA_SHOT").map(|d| QaRun {
                 dir: PathBuf::from(d),
                 stage: 0,
@@ -835,18 +838,53 @@ impl App {
         self.start_space_scan(root);
     }
 
+    /// 取消当前空间扫描任务（若存在），并递增序号使旧任务事件失效。
+    pub(super) fn cancel_space_job(&mut self) {
+        if let Some(job) = &self.job
+            && matches!(job.kind, JobKind::SpaceScan)
+        {
+            job.skip
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            self.job = None;
+        }
+        self.space_job_seq = self.space_job_seq.wrapping_add(1);
+        self.space_scanning_path = None;
+        self.space_partial.clear();
+        self.space_progress = (0, 0, 0);
+    }
+
     /// 分析某个目录的空间占用（命中缓存则直接展示；否则后台扫描并实时上报进度）。
     pub(super) fn start_space_scan(&mut self, path: PathBuf) {
         if let Some(hit) = self.space_cache.get(&path).cloned() {
+            // 命中缓存：取消仍在进行的空间扫描，立即展示缓存结果。
+            if self
+                .job
+                .as_ref()
+                .map(|j| matches!(j.kind, JobKind::SpaceScan))
+                .unwrap_or(false)
+            {
+                self.cancel_space_job();
+            }
             self.space_scan = Some(hit);
             self.space_stamp = Some(util::now_string());
             self.space_scanning_path = None;
             return;
         }
         if self.job.is_some() {
-            return;
+            if self
+                .job
+                .as_ref()
+                .map(|j| matches!(j.kind, JobKind::SpaceScan))
+                .unwrap_or(false)
+            {
+                self.cancel_space_job();
+            } else {
+                return;
+            }
         }
         space::log_scan_start(&path);
+        self.space_job_seq = self.space_job_seq.wrapping_add(1);
+        let seq = self.space_job_seq;
         self.space_scanning_path = Some(path.clone());
         self.space_partial.clear();
         self.space_progress = (0, 0, 0);
@@ -855,18 +893,25 @@ impl App {
             util::truncate(&path.display().to_string(), 48)
         );
         let p = path.clone();
-        self.spawn_job(JobKind::SpaceScan, label, move |tx, ctx, _skip| {
+        self.spawn_job(JobKind::SpaceScan, label, move |tx, ctx, skip| {
             let tx = std::sync::Mutex::new(tx);
             let notify = |u: space::ScanUpdate| {
                 if let Ok(t) = tx.lock() {
-                    let _ = t.send(BgEvent::SpaceUpdate(p.clone(), u));
+                    let _ = t.send(BgEvent::SpaceUpdate(seq, p.clone(), u));
                 }
                 ctx.request_repaint();
             };
-            let cancel = std::sync::atomic::AtomicBool::new(false);
-            let out = space::scan_dir_deep_with(&p, &cancel, &notify);
-            BgEvent::SpaceScanDone(out)
+            let out = space::scan_dir_deep_with(&p, skip.as_ref(), &notify);
+            BgEvent::SpaceScanDone(seq, out)
         });
+    }
+
+    /// 使某个目录的缓存失效（用于刷新当前目录）。
+    pub(super) fn invalidate_space_dir(&mut self, dir: &Path) {
+        self.space_cache.remove(dir);
+        // 同时丢弃上一轮扫描生成的直接子目录预览，避免刷新时命中旧预览。
+        self.space_cache
+            .retain(|p, _| p.parent() != Some(dir));
     }
 
     // -----------------------------------------------------------------------
@@ -1079,7 +1124,10 @@ impl App {
                         });
                     }
                 }
-                BgEvent::SpaceUpdate(path, upd) => {
+                BgEvent::SpaceUpdate(seq, path, upd) => {
+                    if seq != self.space_job_seq {
+                        continue;
+                    }
                     if self.space_scanning_path.as_deref() != Some(path.as_path()) {
                         continue;
                     }
@@ -1098,8 +1146,18 @@ impl App {
                         }
                     }
                 }
-                BgEvent::SpaceScanDone(outcome) => {
+                BgEvent::SpaceScanDone(seq, outcome) => {
+                    // 过期或已取消的任务（序号不匹配）：不改动当前界面与任务状态。
+                    if seq != self.space_job_seq {
+                        continue;
+                    }
                     self.job = None;
+                    self.space_scanning_path = None;
+                    self.space_partial.clear();
+                    self.space_progress = (0, 0, 0);
+                    if outcome.cancelled {
+                        continue;
+                    }
                     // 子目录预览先写入缓存，点击进入时直接命中山缓存。
                     for pv in outcome.preview {
                         self.space_cache.insert(pv.path.clone(), pv);
@@ -1113,24 +1171,18 @@ impl App {
                         }
                     }
                     self.space_cache.insert(res.path.clone(), res.clone());
-                    let current = self.space_scanning_path.as_deref() == Some(res.path.as_path());
-                    if current {
-                        self.space_scanning_path = None;
-                        self.space_partial.clear();
-                        self.space_progress = (0, 0, 0);
-                        self.space_stamp = Some(util::now_string());
-                        let denied = res.denied;
-                        let summary = format!(
-                            "空间分析完成：{}，共 {} 个文件，占用 {}。",
-                            res.path.display(),
-                            res.total_files,
-                            util::format_size(res.total_size)
-                        );
-                        self.status = summary;
-                        self.space_scan = Some(res);
-                        if denied > 0 {
-                            log::write(&format!("空间分析: {denied} 个子项无权限读取"));
-                        }
+                    self.space_stamp = Some(util::now_string());
+                    let denied = res.denied;
+                    let summary = format!(
+                        "空间分析完成：{}，共 {} 个文件，占用 {}。",
+                        res.path.display(),
+                        res.total_files,
+                        util::format_size(res.total_size)
+                    );
+                    self.status = summary;
+                    self.space_scan = Some(res);
+                    if denied > 0 {
+                        log::write(&format!("空间分析: {denied} 个子项无权限读取"));
                     }
                 }
                 BgEvent::RestoreDone(dir, rep) => {
@@ -1417,6 +1469,7 @@ impl App {
         self.space_partial.clear();
         self.space_progress = (0, 0, 0);
         self.space_stamp = None;
+        self.space_job_seq = 0;
         self.disk_scan = None;
         self.disk_report = None;
         self.group_open = [true; 7];
