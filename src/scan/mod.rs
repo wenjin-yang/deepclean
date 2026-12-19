@@ -7,8 +7,9 @@ pub mod tasks;
 
 use std::collections::HashMap;
 
-use crate::model::{CleanTarget, InstalledApp, Leftover, Risk};
-use crate::{uninstall, util};
+use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, MatchBasis, Risk, confidence_of};
+use crate::snapshot::{self, Snapshot};
+use crate::{reg, uninstall, util};
 
 pub struct ScanResult {
     pub items: Vec<Leftover>,
@@ -170,6 +171,17 @@ impl Matcher {
         false
     }
 
+    /// 名称弱相关命中时，返回最弱的那条匹配依据；未命中返回 `None`。
+    pub fn strong_basis(&self, candidate: &str) -> Option<MatchBasis> {
+        if self.strong_exact(candidate) {
+            Some(MatchBasis::ExactName)
+        } else if self.strong(candidate) {
+            Some(MatchBasis::FuzzyName)
+        } else {
+            None
+        }
+    }
+
     /// 是否包含软件名中的某个关键词。
     pub fn weak(&self, candidate: &str) -> bool {
         for v in name_variants(candidate) {
@@ -210,6 +222,12 @@ impl Matcher {
 }
 
 pub fn scan(app: &InstalledApp) -> ScanResult {
+    scan_with_baseline(app, None)
+}
+
+/// 带卸载前基线的扫描：基线存在时标记“卸载前已存在”的命中项，
+/// 并把卸载期间新产生且与软件相关的痕迹纳入结果。
+pub fn scan_with_baseline(app: &InstalledApp, baseline: Option<&Snapshot>) -> ScanResult {
     let matcher = Matcher::new(app);
     let mut items: Vec<Leftover> = Vec::new();
     let mut notes: Vec<String> = Vec::new();
@@ -232,6 +250,10 @@ pub fn scan(app: &InstalledApp) -> ScanResult {
         CleanTarget::Service { name, .. } => !name.is_empty(),
         CleanTarget::Task { name, .. } => !name.is_empty(),
     });
+    if let Some(base) = baseline {
+        enrich_with_baseline(app, &matcher, base, &mut items, &mut notes);
+    }
+
     if before != items.len() {
         notes.push(format!(
             "已自动忽略 {} 个受保护的系统关键位置",
@@ -259,6 +281,221 @@ pub fn scan(app: &InstalledApp) -> ScanResult {
     ScanResult { items, notes }
 }
 
+fn enrich_with_baseline(
+    app: &InstalledApp,
+    m: &Matcher,
+    base: &Snapshot,
+    items: &mut Vec<Leftover>,
+    notes: &mut Vec<String>,
+) {
+    let base_idx = base.index();
+    let now = snapshot::capture();
+    let now_idx = now.index();
+
+    // 1. 扫描命中且卸载前就已存在：补充「卸载前后快照」依据，提高置信度
+    let mut verified = 0usize;
+    for it in items.iter_mut() {
+        if base_idx.contains_target(&it.target) {
+            verified += 1;
+            if !it.bases.contains(&MatchBasis::Snapshot) {
+                it.bases.push(MatchBasis::Snapshot);
+            }
+            it.confidence = confidence_of(it.risk, &it.bases);
+        }
+    }
+
+    // 2. 卸载期间新产生、且与软件相关的痕迹
+    let appeared = now.appeared_since(&base_idx);
+    let mut added = 0usize;
+    let windows_tasks = util::windows_dir().join("System32\\Tasks");
+
+    for path in appeared.paths {
+        if util::is_protected_path(&path) {
+            continue;
+        }
+        let name = path
+            .file_name()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_default();
+        if name.is_empty() {
+            continue;
+        }
+        let full = path.display().to_string();
+        let matched = m.strong_basis(&name).or_else(|| {
+            m.path_match(&full).then_some(MatchBasis::InstallPath)
+        });
+        let Some(basis) = matched else {
+            continue;
+        };
+        let is_dir = path.is_dir();
+        let kind = if is_dir {
+            LeftoverKind::Directory
+        } else {
+            LeftoverKind::File
+        };
+        let size = if is_dir { 0 } else { std::fs::metadata(&path).map(|md| md.len()).unwrap_or(0) };
+        let risk = Risk::Medium;
+        let bases = vec![MatchBasis::Snapshot, basis];
+        items.push(Leftover {
+            kind,
+            target: CleanTarget::Path(path.clone()),
+            display: full,
+            note: "卸载过程中新产生或修改的痕迹（卸载前后快照对比）".to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size,
+            risk,
+            checked: false,
+        });
+        added += 1;
+    }
+
+    for (hive, path) in appeared.reg_keys {
+        if util::is_protected_registry(&hive, &path) {
+            continue;
+        }
+        let name = path.rsplit('\\').next().unwrap_or(&path).to_string();
+        let Some(basis) = reg_name_basis(m, &name) else {
+            continue;
+        };
+        let risk = if basis == MatchBasis::FuzzyName || basis == MatchBasis::ExactName {
+            Risk::Medium
+        } else {
+            Risk::High
+        };
+        let bases = vec![MatchBasis::Snapshot, basis];
+        items.push(Leftover {
+            kind: LeftoverKind::RegistryKey,
+            target: CleanTarget::RegistryKey {
+                hive: hive.clone(),
+                path: path.clone(),
+            },
+            display: reg::full_display(&hive, &path),
+            note: "卸载过程中新产生的注册表项（卸载前后快照对比）".to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size: 0,
+            risk,
+            checked: false,
+        });
+        added += 1;
+    }
+
+    for (hive, path, name) in appeared.reg_values {
+        let Some(basis) = reg_name_basis(m, &name) else {
+            continue;
+        };
+        let risk = if basis == MatchBasis::FuzzyName || basis == MatchBasis::ExactName {
+            Risk::Medium
+        } else {
+            Risk::High
+        };
+        let bases = vec![MatchBasis::Snapshot, basis];
+        items.push(Leftover {
+            kind: LeftoverKind::RegistryValue,
+            target: CleanTarget::RegistryValue {
+                hive: hive.clone(),
+                path: path.clone(),
+                name: name.clone(),
+            },
+            display: format!("{} -> {}", reg::full_display(&hive, &path), name),
+            note: "卸载过程中新产生的注册表值（卸载前后快照对比）".to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size: 0,
+            risk,
+            checked: false,
+        });
+        added += 1;
+    }
+
+    for name in appeared.services {
+        let Some(basis) = reg_name_basis(m, &name) else {
+            continue;
+        };
+        let risk = if basis == MatchBasis::FuzzyName || basis == MatchBasis::ExactName {
+            Risk::Medium
+        } else {
+            Risk::High
+        };
+        let bases = vec![MatchBasis::Snapshot, basis];
+        items.push(Leftover {
+            kind: LeftoverKind::Service,
+            target: CleanTarget::Service {
+                name: name.clone(),
+                image_path: String::new(),
+            },
+            display: format!("服务: {name}"),
+            note: "卸载过程中新产生的服务（卸载前后快照对比）".to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size: 0,
+            risk,
+            checked: false,
+        });
+        added += 1;
+    }
+
+    for rel in appeared.tasks {
+        let name = rel.rsplit('\\').next().unwrap_or(&rel).to_string();
+        let task_name = format!("\\{}", rel.replace('/', "\\"));
+        let Some(basis) = reg_name_basis(m, &name).or_else(|| reg_name_basis(m, &task_name)) else {
+            continue;
+        };
+        if task_name.to_lowercase().starts_with("\\microsoft\\windows\\") {
+            continue;
+        }
+        let risk = if basis == MatchBasis::FuzzyName || basis == MatchBasis::ExactName {
+            Risk::Medium
+        } else {
+            Risk::High
+        };
+        let bases = vec![MatchBasis::Snapshot, basis];
+        items.push(Leftover {
+            kind: LeftoverKind::Task,
+            target: CleanTarget::Task {
+                name: task_name.clone(),
+                task_file: Some(windows_tasks.join(rel.replace('/', "\\"))),
+            },
+            display: format!("计划任务: {task_name}"),
+            note: "卸载过程中新产生的计划任务（卸载前后快照对比）".to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size: 0,
+            risk,
+            checked: false,
+        });
+        added += 1;
+    }
+
+    let removed = snapshot::disappeared_count(&base_idx, &now_idx);
+    if verified > 0 || added > 0 || removed > 0 {
+        notes.push(format!(
+            "卸载前后快照对比：{} 项命中在卸载前已存在（已标记「卸载前后快照」），卸载程序共移除 {} 项痕迹，另有 {} 项新痕迹与「{}」相关。",
+            verified,
+            removed,
+            added,
+            util::truncate(&app.name, 30)
+        ));
+    }
+    if now.truncated {
+        notes.push("快照条目数量达到上限，快照对比结果可能不完整。".to_string());
+    }
+}
+
+/// 注册表/服务/任务名称命中的依据。
+fn reg_name_basis(m: &Matcher, name: &str) -> Option<MatchBasis> {
+    if let Some(b) = m.strong_basis(name) {
+        Some(b)
+    } else if m.publisher_match(name) {
+        Some(MatchBasis::Publisher)
+    } else if m.weak(name) {
+        Some(MatchBasis::Keyword)
+    } else {
+        None
+    }
+}
+
 fn dedupe(items: &mut Vec<Leftover>) {
     let mut map: HashMap<String, usize> = HashMap::new();
     let mut out: Vec<Leftover> = Vec::with_capacity(items.len());
@@ -273,6 +510,12 @@ fn dedupe(items: &mut Vec<Leftover>) {
             if item.risk < existing.risk {
                 existing.risk = item.risk;
             }
+            for b in item.bases {
+                if !existing.bases.contains(&b) {
+                    existing.bases.push(b);
+                }
+            }
+            existing.confidence = confidence_of(existing.risk, &existing.bases).max(item.confidence);
             if !existing.note.contains(&item.note) {
                 if existing.note.is_empty() {
                     existing.note = item.note;
@@ -373,6 +616,8 @@ mod more_tests {
                 },
                 display: "HKLM\\SOFTWARE\\X".into(),
                 note: "a".into(),
+                bases: vec![MatchBasis::RegistryKey],
+                confidence: 60,
                 size: 0,
                 risk: Risk::Medium,
                 checked: false,
@@ -385,6 +630,8 @@ mod more_tests {
                 },
                 display: "HKLM\\SOFTWARE\\X".into(),
                 note: "b".into(),
+                bases: vec![MatchBasis::ExactName],
+                confidence: 91,
                 size: 0,
                 risk: Risk::Low,
                 checked: true,

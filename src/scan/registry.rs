@@ -1,6 +1,6 @@
 //! 注册表残留扫描。
 
-use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, Risk};
+use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, MatchBasis, Risk, confidence_of};
 use crate::reg;
 use crate::util;
 
@@ -99,6 +99,7 @@ fn add_key(
     checked: bool,
     risk: Risk,
     note: &str,
+    bases: &[MatchBasis],
 ) {
     if util::is_protected_registry(hive, path) {
         return;
@@ -111,12 +112,15 @@ fn add_key(
         },
         display: reg::full_display(hive, path),
         note: note.to_string(),
+        bases: bases.to_vec(),
+        confidence: confidence_of(risk, bases),
         size: 0,
         risk,
         checked,
     });
 }
 
+#[allow(clippy::too_many_arguments)]
 fn add_value(
     items: &mut Vec<Leftover>,
     hive: &str,
@@ -125,6 +129,7 @@ fn add_value(
     checked: bool,
     risk: Risk,
     note: &str,
+    bases: &[MatchBasis],
 ) {
     items.push(Leftover {
         kind: LeftoverKind::RegistryValue,
@@ -135,6 +140,8 @@ fn add_value(
         },
         display: format!("{} -> {}", reg::full_display(hive, path), name),
         note: note.to_string(),
+        bases: bases.to_vec(),
+        confidence: confidence_of(risk, bases),
         size: 0,
         risk,
         checked,
@@ -166,6 +173,7 @@ fn own_uninstall(app: &InstalledApp, items: &mut Vec<Leftover>) {
             true,
             Risk::Low,
             "卸载注册表项仍然存在（卸载程序未删除它）",
+            &[MatchBasis::OwnUninstall],
         );
     }
 }
@@ -197,9 +205,28 @@ fn related_uninstall(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>)
                 } else {
                     format!("疑似同一软件的另一个卸载项：{display} {version}")
                 };
-                add_key(items, hive, &full_path, false, Risk::Medium, &note);
+                add_key(
+                    items,
+                    hive,
+                    &full_path,
+                    false,
+                    Risk::Medium,
+                    &note,
+                    &[m.strong_basis(&display).unwrap_or(MatchBasis::FuzzyName)],
+                );
             }
         }
+    }
+}
+
+/// 顶层键匹配合并时，取更强的一条依据。
+fn top_basis(top_loose: bool, top_pub: bool) -> MatchBasis {
+    if top_loose {
+        MatchBasis::FuzzyName
+    } else if top_pub {
+        MatchBasis::Publisher
+    } else {
+        MatchBasis::Keyword
     }
 }
 
@@ -232,6 +259,7 @@ fn software_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     "名称与软件一致的注册表项（通常为软件设置数据）",
+                    &[MatchBasis::ExactName, MatchBasis::RegistryKey],
                 );
                 continue;
             }
@@ -257,6 +285,7 @@ fn software_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                         true,
                         Risk::Low,
                         &format!("位于 {top} 下的软件专属注册表项"),
+                        &[MatchBasis::ExactName, MatchBasis::RegistryKey],
                     );
                 } else if m.strong(child) {
                     add_key(
@@ -266,6 +295,10 @@ fn software_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                         false,
                         Risk::Medium,
                         &format!("位于 {top} 下且名称匹配的注册表项（默认不勾选，请确认）"),
+                        &[
+                            m.strong_basis(child).unwrap_or(MatchBasis::FuzzyName),
+                            MatchBasis::RegistryKey,
+                        ],
                     );
                 }
             }
@@ -284,6 +317,10 @@ fn software_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                         } else {
                             "厂商/名称疑似匹配的注册表项（默认不勾选，请确认）"
                         },
+                        &[
+                            top_basis(top_loose, top_pub),
+                            MatchBasis::RegistryKey,
+                        ],
                     );
                 }
             } else {
@@ -297,6 +334,10 @@ fn software_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                         "厂商/名称匹配键，含 {} 个子项，可能包含其他软件（默认不勾选，请确认）",
                         children.len()
                     ),
+                    &[
+                        top_basis(top_loose, top_pub),
+                        MatchBasis::RegistryKey,
+                    ],
                 );
             }
         }
@@ -322,6 +363,7 @@ fn run_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     &format!("开机自启动项：{}", util::truncate(&data, 90)),
+                    &[MatchBasis::InstallPath],
                 );
             } else if m.strong(&name) && data.to_lowercase().contains(".exe") {
                 add_value(
@@ -332,6 +374,7 @@ fn run_keys(m: &Matcher, items: &mut Vec<Leftover>) {
                     false,
                     Risk::Medium,
                     &format!("名称匹配的开机自启动项：{}", util::truncate(&data, 90)),
+                    &[m.strong_basis(&name).unwrap_or(MatchBasis::FuzzyName)],
                 );
             }
         }
@@ -358,6 +401,7 @@ fn app_paths(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     "App Paths：注册的应用程序路径指向安装目录",
+                    &[MatchBasis::InstallPath],
                 );
             } else if m.strong_exact(&sub) {
                 add_key(
@@ -367,6 +411,7 @@ fn app_paths(m: &Matcher, items: &mut Vec<Leftover>) {
                     false,
                     Risk::Medium,
                     "App Paths：名称匹配的应用程序路径登记",
+                    &[MatchBasis::ExactName],
                 );
             }
         }
@@ -427,6 +472,7 @@ fn classes(m: &Matcher, items: &mut Vec<Leftover>) {
                         true,
                         Risk::Low,
                         &format!("文件关联：{sub} → {progid}"),
+                        &[MatchBasis::InstallPath],
                     );
                 } else if m.strong(&progid) {
                     add_key(
@@ -436,6 +482,7 @@ fn classes(m: &Matcher, items: &mut Vec<Leftover>) {
                         false,
                         Risk::Medium,
                         &format!("疑似文件关联：{sub} → {progid}"),
+                        &[m.strong_basis(&progid).unwrap_or(MatchBasis::FuzzyName)],
                     );
                 }
                 continue;
@@ -457,6 +504,7 @@ fn classes(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     "文件/协议关联或右键命令指向安装目录",
+                    &[MatchBasis::InstallPath],
                 );
             } else if m.strong(&sub) {
                 add_key(
@@ -466,6 +514,7 @@ fn classes(m: &Matcher, items: &mut Vec<Leftover>) {
                     false,
                     Risk::Medium,
                     &format!("名称匹配的文件关联/ProgID（{sub_lower}）"),
+                    &[m.strong_basis(&sub).unwrap_or(MatchBasis::FuzzyName)],
                 );
             }
         }
@@ -490,6 +539,7 @@ fn context_menu_handlers(m: &Matcher, items: &mut Vec<Leftover>) {
                 false,
                 Risk::Medium,
                 "右键菜单扩展处理程序（按名称匹配，删除前请确认）",
+                &[m.strong_basis(&sub).unwrap_or(MatchBasis::FuzzyName)],
             );
         }
     }

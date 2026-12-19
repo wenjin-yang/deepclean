@@ -20,6 +20,7 @@ use crate::model::{
     RestoreReport, Risk,
 };
 use crate::scan::{self, ScanResult};
+use crate::snapshot::{self, Snapshot};
 use crate::ui::{
     self, ACCENT, ACCENT_LIGHT, BG_MAIN, BG_MAIN_BOTTOM, BG_MAIN_TOP, BG_SIDEBAR,
     BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_TOP, BG_TOP_HI, BORDER,
@@ -72,6 +73,8 @@ struct UninstallOutcome {
     app: InstalledApp,
     exit_code: i32,
     killed: usize,
+    /// 卸载前捕获的系统快照，用于卸载后的对比
+    baseline: Option<Snapshot>,
 }
 
 enum BgEvent {
@@ -446,15 +449,28 @@ impl App {
 
 
     fn start_scan(&mut self, app: InstalledApp) {
+        self.start_scan_with_baseline(app, None);
+    }
+
+    fn start_scan_with_baseline(&mut self, app: InstalledApp, baseline: Option<Snapshot>) {
         self.scanned = false; self.scan_popup = false;
         self.items.clear();
         self.notes.clear();
         self.scan_app_id = Some(app.id.clone());
         let app_id = app.id.clone();
-        log::write(&format!("开始扫描残留: {}（{}）", app.name, app.id));
+        log::write(&format!(
+            "开始扫描残留: {}（{}，{}）",
+            app.name,
+            app.id,
+            if baseline.is_some() {
+                "带卸载前快照"
+            } else {
+                "无快照"
+            }
+        ));
         let label = format!("正在扫描「{}」的残留…", util::truncate(&app.name, 24));
         self.spawn_job(JobKind::Scan, label, move |_tx, _ctx, _skip| {
-            let res = scan::scan(&app);
+            let res = scan::scan_with_baseline(&app, baseline.as_ref());
             BgEvent::ScanDone(app_id, res)
         });
     }
@@ -506,12 +522,15 @@ impl App {
                 uninstall::kill_pids(&pids);
                 std::thread::sleep(Duration::from_millis(900));
             }
+            send("正在记录卸载前系统快照…".to_string());
+            let baseline = snapshot::capture();
             let res = uninstall::launch_and_wait(&launch, &app, &skip, &mut |m| send(m));
             match res {
                 Ok(exit_code) => BgEvent::UninstallDone(Ok(UninstallOutcome {
                     app,
                     exit_code,
                     killed,
+                    baseline: Some(baseline),
                 })),
                 Err(e) => BgEvent::UninstallDone(Err(e)),
             }
@@ -689,7 +708,7 @@ impl App {
                             self.status = format!("{base}，准备扫描残留…");
                             if self.auto_scan {
                                 if let Some(app) = self.current_app.clone() {
-                                    self.start_scan(app);
+                                    self.start_scan_with_baseline(app, out.baseline);
                                 }
                             } else {
                                 self.scan_app_id = None;

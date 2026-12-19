@@ -1,6 +1,7 @@
 //! QA 截图辅助（仅在 DEEPCLEAN_QA_SHOT 启用时使用）。
 
 use super::*;
+use crate::model::{MatchBasis, confidence_of};
 
 // ---------------------------------------------------------------------------
 // QA 截图辅助（仅在 DEEPCLEAN_QA_SHOT 启用时使用）
@@ -46,14 +47,29 @@ pub(super) fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
               note: &str,
               size: u64,
               risk: Risk,
-              checked: bool| Leftover {
-        kind,
-        target: CleanTarget::Path(PathBuf::from(display)),
-        display: display.to_string(),
-        note: note.to_string(),
-        size,
-        risk,
-        checked,
+              checked: bool| {
+        let bases: Vec<MatchBasis> = if note.contains("安装目录") || note.contains("指向") {
+            vec![MatchBasis::InstallPath]
+        } else if risk == Risk::High {
+            vec![MatchBasis::ExeName]
+        } else if risk == Risk::Medium {
+            vec![MatchBasis::FuzzyName, MatchBasis::Publisher]
+        } else if kind == LeftoverKind::RegistryKey {
+            vec![MatchBasis::ExactName, MatchBasis::RegistryKey]
+        } else {
+            vec![MatchBasis::ExactName]
+        };
+        Leftover {
+            kind,
+            target: CleanTarget::Path(PathBuf::from(display)),
+            display: display.to_string(),
+            note: note.to_string(),
+            confidence: confidence_of(risk, &bases),
+            bases,
+            size,
+            risk,
+            checked,
+        }
     };
     vec![
         mk(

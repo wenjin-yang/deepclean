@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, Risk};
+use crate::model::{
+    CleanTarget, InstalledApp, Leftover, LeftoverKind, MatchBasis, Risk, confidence_of,
+};
 use crate::util;
 
 use super::Matcher;
@@ -18,6 +20,7 @@ fn add_path_item(
     checked: bool,
     risk: Risk,
     note: &str,
+    bases: &[MatchBasis],
 ) -> bool {
     if util::is_protected_path(path) {
         return false;
@@ -47,6 +50,8 @@ fn add_path_item(
         target: CleanTarget::Path(path.to_path_buf()),
         display: path.display().to_string(),
         note: note.to_string(),
+        bases: bases.to_vec(),
+        confidence: confidence_of(risk, bases),
         size,
         risk,
         checked,
@@ -60,7 +65,14 @@ pub fn scan(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>, notes: &
     if !loc.is_empty() && !app.is_uwp() {
         let p = PathBuf::from(loc);
         if p.exists() {
-            add_path_item(items, &p, true, Risk::Low, "安装目录（卸载程序未删除）");
+            add_path_item(
+                items,
+                &p,
+                true,
+                Risk::Low,
+                "安装目录（卸载程序未删除）",
+                &[MatchBasis::InstallPath],
+            );
         }
     }
 
@@ -119,6 +131,7 @@ pub fn scan(app: &InstalledApp, m: &Matcher, items: &mut Vec<Leftover>, notes: &
                 true,
                 Risk::Low,
                 "商店应用包数据目录（卸载后残留）",
+                &[MatchBasis::PackageId],
             );
         }
     }
@@ -203,6 +216,7 @@ fn scan_base(
                 true,
                 Risk::Low,
                 &format!("位于 {} 的软件相关文件夹", base.display()),
+                &[MatchBasis::ExactName],
             );
             continue;
         }
@@ -234,6 +248,11 @@ fn scan_base(
                         exact,
                         if exact { Risk::Low } else { Risk::Medium },
                         &note,
+                        if exact {
+                            &[MatchBasis::ExactName, MatchBasis::Publisher]
+                        } else {
+                            &[MatchBasis::FuzzyName, MatchBasis::Publisher]
+                        },
                     );
                     found += 1;
                 }
@@ -248,6 +267,7 @@ fn scan_base(
                         "厂商名称目录 {}（可能包含该厂商的其他软件，默认不勾选）",
                         name
                     ),
+                    &[MatchBasis::Publisher],
                 );
             }
             continue;
@@ -259,6 +279,7 @@ fn scan_base(
                 false,
                 Risk::Medium,
                 &format!("名称相似的文件夹（位于 {}，默认不勾选，请确认）", base.display()),
+                &[m.strong_basis(&name).unwrap_or(MatchBasis::FuzzyName)],
             );
         }
     }
@@ -274,15 +295,36 @@ fn scan_start_menu(root: &Path, m: &Matcher, items: &mut Vec<Leftover>) {
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
         if is_dir {
             if m.strong_exact(&name) {
-                add_path_item(items, &path, true, Risk::Low, "开始菜单文件夹");
+                add_path_item(
+                    items,
+                    &path,
+                    true,
+                    Risk::Low,
+                    "开始菜单文件夹",
+                    &[MatchBasis::ExactName],
+                );
             } else if m.publisher_match(&name) || m.weak(&name) {
                 scan_menu_dir(&path, 2, m, items);
             }
         } else if is_shortcut_file(&name) {
-            if m.strong(&name) {
-                add_path_item(items, &path, true, Risk::Low, "开始菜单快捷方式（名称匹配）");
+            if let Some(basis) = m.strong_basis(&name) {
+                add_path_item(
+                    items,
+                    &path,
+                    true,
+                    Risk::Low,
+                    "开始菜单快捷方式（名称匹配）",
+                    &[basis],
+                );
             } else if m.path_match(&util::read_shortcut_text(&path)) {
-                add_path_item(items, &path, true, Risk::Low, "快捷方式指向软件安装目录");
+                add_path_item(
+                    items,
+                    &path,
+                    true,
+                    Risk::Low,
+                    "快捷方式指向软件安装目录",
+                    &[MatchBasis::InstallPath],
+                );
             }
         }
     }
@@ -304,7 +346,14 @@ fn scan_start_menu(root: &Path, m: &Matcher, items: &mut Vec<Leftover>) {
                 continue;
             }
             if m.path_match(&util::read_shortcut_text(p)) {
-                add_path_item(items, p, true, Risk::Low, "快捷方式内容指向软件安装目录");
+                add_path_item(
+                    items,
+                    p,
+                    true,
+                    Risk::Low,
+                    "快捷方式内容指向软件安装目录",
+                    &[MatchBasis::InstallPath],
+                );
             }
         }
     }
@@ -329,15 +378,30 @@ fn scan_menu_dir(dir: &Path, depth: u8, m: &Matcher, items: &mut Vec<Leftover>) 
                     true,
                     Risk::Low,
                     "开始菜单厂商目录下的软件文件夹",
+                    &[m.strong_basis(&name).unwrap_or(MatchBasis::FuzzyName)],
                 );
             } else if depth > 1 && (m.publisher_match(&name) || m.weak(&name)) {
                 scan_menu_dir(&path, depth - 1, m, items);
             }
         } else if is_shortcut_file(&name) {
-            if m.strong(&name) {
-                add_path_item(items, &path, true, Risk::Low, "开始菜单快捷方式（名称匹配）");
+            if let Some(basis) = m.strong_basis(&name) {
+                add_path_item(
+                    items,
+                    &path,
+                    true,
+                    Risk::Low,
+                    "开始菜单快捷方式（名称匹配）",
+                    &[basis],
+                );
             } else if m.path_match(&util::read_shortcut_text(&path)) {
-                add_path_item(items, &path, true, Risk::Low, "快捷方式指向软件安装目录");
+                add_path_item(
+                    items,
+                    &path,
+                    true,
+                    Risk::Low,
+                    "快捷方式指向软件安装目录",
+                    &[MatchBasis::InstallPath],
+                );
             }
         }
     }
@@ -361,6 +425,7 @@ fn scan_shortcut_dirs(dirs: &[PathBuf], label: &str, m: &Matcher, items: &mut Ve
                     true,
                     Risk::Low,
                     &format!("{label}（名称匹配）"),
+                    &[m.strong_basis(&name).unwrap_or(MatchBasis::FuzzyName)],
                 );
             } else if m.path_match(&util::read_shortcut_text(&path)) {
                 add_path_item(
@@ -369,6 +434,7 @@ fn scan_shortcut_dirs(dirs: &[PathBuf], label: &str, m: &Matcher, items: &mut Ve
                     true,
                     Risk::Low,
                     &format!("{label}：内容指向安装目录"),
+                    &[MatchBasis::InstallPath],
                 );
             }
         }
@@ -392,7 +458,7 @@ fn scan_temp(dir: &Path, m: &Matcher, items: &mut Vec<Leftover>) {
             } else {
                 "临时目录中的软件残留文件"
             };
-            add_path_item(items, &path, true, Risk::Low, note);
+            add_path_item(items, &path, true, Risk::Low, note, &[MatchBasis::ExactName]);
         }
     }
 }
@@ -421,6 +487,7 @@ fn scan_prefetch(m: &Matcher, items: &mut Vec<Leftover>) {
                 true,
                 Risk::Low,
                 "系统预读取缓存（Prefetch）",
+                &[MatchBasis::ExeName],
             );
         }
     }
@@ -443,6 +510,7 @@ fn scan_crash_traces(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     "崩溃转储文件（CrashDumps）",
+                    &[MatchBasis::ExeName],
                 );
             }
         }
@@ -473,6 +541,7 @@ fn scan_crash_traces(m: &Matcher, items: &mut Vec<Leftover>) {
                     true,
                     Risk::Low,
                     "Windows 错误报告缓存（WER）",
+                    &[MatchBasis::ExeName],
                 );
             }
         }

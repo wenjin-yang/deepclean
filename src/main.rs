@@ -11,6 +11,7 @@ mod quarantine;
 mod reg;
 mod scan;
 mod sha256;
+mod snapshot;
 mod storeapps;
 mod ui;
 mod uninstall;
@@ -177,15 +178,19 @@ fn cli_scan(args: &[String]) -> ExitCode {
     } else {
         for it in &res.items {
             println!(
-                "[{}] {} · {} · {}  {}",
+                "[{}] {} · {} · 置信度 {}% · {}  {}",
                 if it.checked { "x" } else { " " },
                 it.kind.label(),
                 it.risk.label(),
+                it.confidence,
                 util::format_size(it.size),
                 it.display
             );
             if !it.note.is_empty() {
                 println!("        {}", it.note);
+            }
+            if !it.bases.is_empty() {
+                println!("        命中依据：{}", it.basis_text());
             }
         }
         for n in &res.notes {

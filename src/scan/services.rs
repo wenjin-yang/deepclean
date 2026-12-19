@@ -1,6 +1,6 @@
 //! Windows 服务残留扫描（HKLM\SYSTEM\CurrentControlSet\Services）。
 
-use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, Risk};
+use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, MatchBasis, Risk, confidence_of};
 use crate::reg;
 use crate::util;
 
@@ -59,11 +59,17 @@ pub fn scan(
                     "服务可执行文件指向软件安装目录: {}",
                     util::truncate(&image_clean, 90)
                 ),
+                bases: vec![MatchBasis::InstallPath],
+                confidence: confidence_of(Risk::Low, &[MatchBasis::InstallPath]),
                 size: 0,
                 risk: Risk::Low,
                 checked: true,
             });
         } else if name_hit {
+            let basis = m
+                .strong_basis(&name)
+                .or_else(|| m.strong_basis(&display))
+                .unwrap_or(MatchBasis::FuzzyName);
             items.push(Leftover {
                 kind: LeftoverKind::Service,
                 target: CleanTarget::Service {
@@ -75,6 +81,8 @@ pub fn scan(
                     "名称匹配的服务（请确认）: {}",
                     util::truncate(&image_clean, 90)
                 ),
+                bases: vec![basis],
+                confidence: confidence_of(Risk::Medium, &[basis]),
                 size: 0,
                 risk: Risk::Medium,
                 checked: false,

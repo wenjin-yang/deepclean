@@ -147,6 +147,72 @@ impl CleanTarget {
     }
 }
 
+/// 残留项的命中依据，用于向用户解释「为什么判定它是该软件的残留」。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MatchBasis {
+    /// 路径 / 命令行指向安装目录
+    InstallPath,
+    /// 命中了主程序文件名
+    ExeName,
+    /// 名称完全一致
+    ExactName,
+    /// 名称相似 / 包含
+    FuzzyName,
+    /// 命中了名称中的关键词
+    Keyword,
+    /// 发布者 / 厂商名称
+    Publisher,
+    /// 注册表键名或路径
+    RegistryKey,
+    /// 软件自身的卸载登记项
+    OwnUninstall,
+    /// Microsoft Store 应用包标识
+    PackageId,
+    /// 卸载前后快照对比
+    Snapshot,
+}
+
+impl MatchBasis {
+    pub fn label(self) -> &'static str {
+        match self {
+            MatchBasis::InstallPath => "安装目录/路径",
+            MatchBasis::ExeName => "主程序名",
+            MatchBasis::ExactName => "名称完全一致",
+            MatchBasis::FuzzyName => "名称相似",
+            MatchBasis::Keyword => "名称关键词",
+            MatchBasis::Publisher => "发布者/厂商",
+            MatchBasis::RegistryKey => "注册表键名",
+            MatchBasis::OwnUninstall => "自身卸载登记项",
+            MatchBasis::PackageId => "应用包标识",
+            MatchBasis::Snapshot => "卸载前后快照",
+        }
+    }
+}
+
+/// 按风险等级与命中依据计算置信度（0–100）。
+pub fn confidence_of(risk: Risk, bases: &[MatchBasis]) -> u8 {
+    let mut score: i32 = match risk {
+        Risk::Low => 86,
+        Risk::Medium => 58,
+        Risk::High => 32,
+    };
+    for b in bases {
+        score += match b {
+            MatchBasis::InstallPath => 8,
+            MatchBasis::OwnUninstall => 8,
+            MatchBasis::PackageId => 10,
+            MatchBasis::ExeName => 6,
+            MatchBasis::Snapshot => 6,
+            MatchBasis::ExactName => 5,
+            MatchBasis::RegistryKey => 2,
+            MatchBasis::FuzzyName => -6,
+            MatchBasis::Keyword => -8,
+            MatchBasis::Publisher => -10,
+        };
+    }
+    score.clamp(5, 99) as u8
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Leftover {
     pub kind: LeftoverKind,
@@ -155,9 +221,27 @@ pub struct Leftover {
     pub display: String,
     /// 匹配原因或说明
     pub note: String,
+    /// 命中依据（可多条，用于解释判定原因）
+    pub bases: Vec<MatchBasis>,
+    /// 置信度 0–100
+    pub confidence: u8,
     pub size: u64,
     pub risk: Risk,
     pub checked: bool,
+}
+
+impl Leftover {
+    /// 命中依据的展示文本，例如「名称完全一致 · 安装目录/路径」。
+    pub fn basis_text(&self) -> String {
+        let mut out: Vec<&'static str> = Vec::new();
+        for b in &self.bases {
+            let l = b.label();
+            if !out.contains(&l) {
+                out.push(l);
+            }
+        }
+        out.join(" · ")
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

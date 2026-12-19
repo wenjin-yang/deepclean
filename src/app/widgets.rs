@@ -353,6 +353,13 @@ pub(super) fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
                             badge(ui, it.risk.label(), risk).on_hover_text(
                                 "低风险：名称/路径精确匹配，默认勾选；中高风险：仅名称或弱匹配，请确认后再勾选。",
                             );
+                            let c_color = confidence_color(it.confidence);
+                            badge(ui, &format!("置信度 {}%", it.confidence), c_color)
+                                .on_hover_text(if it.bases.is_empty() {
+                                    "置信度依据风险等级与命中依据综合计算".to_string()
+                                } else {
+                                    format!("命中依据：{}", it.basis_text())
+                                });
                             let text_color = if it.checked {
                                 TEXT
                             } else {
@@ -373,6 +380,17 @@ pub(super) fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
                                 egui::Label::new(label_text(&it.note, 11.4, MUTED))
                                     .wrap()
                                     .selectable(false),
+                            );
+                        }
+                        if !it.bases.is_empty() {
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    format!("命中依据：{}", it.basis_text()),
+                                    10.8,
+                                    mix(MUTED, ACCENT, 0.25),
+                                ))
+                                .wrap()
+                                .selectable(false),
                             );
                         }
                     },
@@ -415,6 +433,16 @@ pub(super) fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
             pos2(row_rect.left() + 7.0, row_rect.bottom() - 10.0),
         );
         p.rect_filled(bar, 1.25, mix(risk, Color32::WHITE, 0.15));
+    }
+}
+
+fn confidence_color(c: u8) -> Color32 {
+    if c >= 80 {
+        ACCENT
+    } else if c >= 55 {
+        ORANGE
+    } else {
+        RED
     }
 }
 

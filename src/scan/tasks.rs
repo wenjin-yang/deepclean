@@ -1,6 +1,6 @@
 //! 计划任务残留扫描（直接解析 C:\Windows\System32\Tasks 下的 XML）。
 
-use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, Risk};
+use crate::model::{CleanTarget, InstalledApp, Leftover, LeftoverKind, MatchBasis, Risk, confidence_of};
 use crate::util;
 
 use super::Matcher;
@@ -95,7 +95,7 @@ pub fn scan(
         let lower_name = name.to_lowercase();
         let system_area = lower_name.starts_with("\\microsoft\\windows\\");
 
-        let (checked, risk, note) = if path_hit {
+        let (checked, risk, note, bases) = if path_hit {
             (
                 true,
                 Risk::Low,
@@ -103,8 +103,13 @@ pub fn scan(
                     "计划任务命令指向软件安装目录/主程序: {}",
                     util::truncate(&combined, 90)
                 ),
+                vec![MatchBasis::InstallPath],
             )
         } else if name_hit && !system_area {
+            let basis = m
+                .strong_basis(&name)
+                .or_else(|| m.strong_basis(&rel))
+                .unwrap_or(MatchBasis::FuzzyName);
             (
                 false,
                 Risk::Medium,
@@ -112,6 +117,7 @@ pub fn scan(
                     "名称匹配的计划任务（请确认）: {}",
                     util::truncate(&combined, 90)
                 ),
+                vec![basis],
             )
         } else {
             continue;
@@ -125,6 +131,8 @@ pub fn scan(
             },
             display: format!("计划任务: {name}"),
             note,
+            confidence: confidence_of(risk, &bases),
+            bases,
             size: 0,
             risk,
             checked,
