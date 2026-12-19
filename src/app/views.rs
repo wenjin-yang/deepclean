@@ -2133,6 +2133,62 @@ impl App {
             }
         }
 
+        // 空间分布矩阵（面积与占用空间成正比，点击方块切换勾选）
+        let mut toggled: Option<usize> = None;
+        if let Some(scan) = &self.disk_scan
+            && !scan.items.is_empty()
+        {
+            section_header(
+                ui,
+                Icon::Box,
+                CYAN,
+                "空间分布",
+                Some("面积与占用空间成正比 · 点击方块切换勾选"),
+            );
+            ui.add_space(8.0);
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(12))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(12.0, 5.0);
+                        for cat in diskclean::JunkCategory::ALL {
+                            let total: u64 = scan
+                                .items
+                                .iter()
+                                .filter(|i| i.category == cat)
+                                .map(|i| i.size)
+                                .sum();
+                            if total == 0 {
+                                continue;
+                            }
+                            let color = junk_category_color(cat);
+                            let (dot, _) =
+                                ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                            ui.painter().rect_filled(dot, 2.0, color);
+                            ui.label(label_text(
+                                format!("{} {}", cat.label(), util::format_size(total)),
+                                11.4,
+                                TEXT_SOFT,
+                            ));
+                        }
+                    });
+                    ui.add_space(8.0);
+                    toggled = treemap_ui(ui, &scan.items);
+                });
+            ui.add_space(12.0);
+        }
+        if let Some(idx) = toggled
+            && let Some(scan) = &mut self.disk_scan
+            && let Some(it) = scan.items.get_mut(idx)
+        {
+            it.checked = !it.checked;
+        }
+
         // 清理报告
         if let Some(rep) = self.disk_report.clone() {
             render_disk_report(ui, &rep);
@@ -2331,4 +2387,186 @@ fn render_disk_report(ui: &mut egui::Ui, rep: &DiskCleanReport) {
                 }
             }
         });
+}
+
+fn junk_category_color(cat: diskclean::JunkCategory) -> Color32 {
+    match cat {
+        diskclean::JunkCategory::SystemTemp => ACCENT,
+        diskclean::JunkCategory::BrowserCache => CYAN,
+        diskclean::JunkCategory::WindowsUpdate => VIOLET,
+    }
+}
+
+/// 矩形树图布局：面积与权重（占用空间）成正比，返回每个条目的矩形。
+fn treemap_layout(area: Rect, entries: &[(usize, f64)]) -> Vec<(usize, Rect)> {
+    fn rec(rect: Rect, items: &[(usize, f64)], out: &mut Vec<(usize, Rect)>) {
+        if items.is_empty() {
+            return;
+        }
+        if items.len() == 1 {
+            out.push((items[0].0, rect));
+            return;
+        }
+        if rect.width() < 2.0 || rect.height() < 2.0 {
+            for it in items {
+                out.push((it.0, rect));
+            }
+            return;
+        }
+        let total: f64 = items.iter().map(|i| i.1).sum::<f64>().max(f64::EPSILON);
+        // 找一个使前半部分权重接近一半的分割点（每边至少保留 1 项）
+        let mut acc = 0.0;
+        let mut split = 1usize;
+        for (i, it) in items.iter().enumerate() {
+            acc += it.1;
+            if i + 1 >= items.len() {
+                break;
+            }
+            if acc >= total * 0.5 {
+                split = i + 1;
+                break;
+            }
+        }
+        let split = split.clamp(1, items.len() - 1);
+        let left_w: f64 = items[..split].iter().map(|i| i.1).sum();
+        let frac = (left_w / total).clamp(0.03, 0.97) as f32;
+        let (a, b) = if rect.width() >= rect.height() {
+            let x = rect.left() + rect.width() * frac;
+            (
+                Rect::from_min_max(rect.min, pos2(x, rect.bottom())),
+                Rect::from_min_max(pos2(x, rect.top()), rect.max),
+            )
+        } else {
+            let y = rect.top() + rect.height() * frac;
+            (
+                Rect::from_min_max(rect.min, pos2(rect.right(), y)),
+                Rect::from_min_max(pos2(rect.left(), y), rect.max),
+            )
+        };
+        rec(a, &items[..split], out);
+        rec(b, &items[split..], out);
+    }
+
+    let mut sorted = entries.to_vec();
+    sorted.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out = Vec::new();
+    rec(area, &sorted, &mut out);
+    out
+}
+
+/// 绘制空间分布矩形树图，返回被点击切换的条目下标。
+fn treemap_ui(ui: &mut egui::Ui, items: &[diskclean::JunkItem]) -> Option<usize> {
+    let width = ui.available_width().max(120.0);
+    let height = (width * 0.42).clamp(200.0, 340.0);
+    let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+    let entries: Vec<(usize, f64)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (i, it.size.max(it.file_count as u64).max(1) as f64))
+        .collect();
+    let tiles = treemap_layout(area, &entries);
+    let painter = ui.painter().clone();
+    let mut clicked = None;
+    let total_weight: f64 = entries.iter().map(|e| e.1).sum::<f64>().max(f64::EPSILON);
+    // 使用不透明深色底混合类别色，保证半透明窗口下色块依然鲜明。
+    let tile_base = Color32::from_rgb(30, 33, 42);
+
+    for (idx, rect) in tiles {
+        let it = &items[idx];
+        let gap = if rect.width() > 14.0 && rect.height() > 14.0 {
+            2.0
+        } else if rect.width() > 6.0 && rect.height() > 6.0 {
+            1.0
+        } else {
+            0.0
+        };
+        let r = rect.shrink(gap * 0.5);
+        if r.width() < 1.0 || r.height() < 1.0 {
+            continue;
+        }
+        let resp = ui.interact(
+            rect,
+            ui.scope_id().with(("treemap_tile", idx)),
+            Sense::click(),
+        );
+        let hovered = resp.hovered();
+        let color = junk_category_color(it.category);
+        let fill = if it.checked {
+            if hovered {
+                mix(tile_base, color, 0.76)
+            } else {
+                mix(tile_base, color, 0.60)
+            }
+        } else if hovered {
+            mix(tile_base, color, 0.32)
+        } else {
+            mix(tile_base, color, 0.15)
+        };
+        let stroke = if hovered {
+            Stroke::new(1.2, alpha(color, 240))
+        } else if it.checked {
+            Stroke::new(1.0, alpha(color, 185))
+        } else {
+            Stroke::new(1.0, BORDER)
+        };
+        painter.rect_filled(r, 4.0, fill);
+        painter.rect_stroke(r, 4.0, stroke, StrokeKind::Inside);
+        if it.checked && r.width() > 10.0 && r.height() > 10.0 {
+            let bar = Rect::from_min_max(
+                pos2(r.left() + 3.0, r.top() + 4.0),
+                pos2(r.left() + 5.0, r.bottom() - 4.0),
+            );
+            painter.rect_filled(bar, 1.0, alpha(Color32::WHITE, 110));
+        }
+        let text_color = if it.checked { TEXT } else { TEXT_SOFT };
+        let tp = painter.with_clip_rect(r.shrink(2.0));
+        if r.width() >= 56.0 && r.height() >= 24.0 {
+            let title_size = if r.height() > 70.0 { 12.5 } else { 11.0 };
+            let budget = ((r.width() - 16.0) / (title_size * 0.68)).max(2.0) as usize;
+            let title = util::truncate(&it.source, budget);
+            tp.text(
+                pos2(r.left() + 8.0, r.top() + 6.0),
+                Align2::LEFT_TOP,
+                title,
+                FontId::proportional(title_size),
+                text_color,
+            );
+        }
+        if r.width() >= 56.0 && r.height() >= 44.0 {
+            tp.text(
+                pos2(r.left() + 8.0, r.bottom() - 6.0),
+                Align2::LEFT_BOTTOM,
+                util::format_size(it.size),
+                FontId::proportional(10.5),
+                if it.checked { TEXT } else { TEXT_SOFT },
+            );
+        }
+        if r.width() >= 84.0 && r.height() >= 64.0 {
+            let share = it.size.max(it.file_count as u64) as f64 / total_weight * 100.0;
+            tp.text(
+                pos2(r.left() + 8.0, r.top() + 22.0),
+                Align2::LEFT_TOP,
+                format!("{share:.1}%"),
+                FontId::proportional(10.2),
+                if it.checked {
+                    mix(Color32::WHITE, color, 0.55)
+                } else {
+                    MUTED
+                },
+            );
+        }
+        let tip = format!(
+            "{}（{}）\n{}\n{} · {} 个文件\n{}",
+            it.source,
+            if it.checked { "已勾选" } else { "未勾选" },
+            it.display,
+            util::format_size(it.size),
+            it.file_count,
+            it.note
+        );
+        if resp.on_hover_text(tip).clicked() {
+            clicked = Some(idx);
+        }
+    }
+    clicked
 }
