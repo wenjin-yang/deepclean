@@ -178,10 +178,11 @@ fn cli_scan(args: &[String]) -> ExitCode {
     } else {
         for it in &res.items {
             println!(
-                "[{}] {} · {} · 置信度 {}% · {}  {}",
+                "[{}] {} · {} · 匹配可信度 {}({}%) · {}  {}",
                 if it.checked { "x" } else { " " },
                 it.kind.label(),
                 it.risk.label(),
+                crate::model::confidence_band(it.confidence),
                 it.confidence,
                 util::format_size(it.size),
                 it.display

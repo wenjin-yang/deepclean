@@ -354,11 +354,19 @@ pub(super) fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
                                 "低风险：名称/路径精确匹配，默认勾选；中高风险：仅名称或弱匹配，请确认后再勾选。",
                             );
                             let c_color = confidence_color(it.confidence);
-                            badge(ui, &format!("置信度 {}%", it.confidence), c_color)
+                            let c_band = crate::model::confidence_band(it.confidence);
+                            badge(ui, &format!("匹配可信度 {c_band}"), c_color)
                                 .on_hover_text(if it.bases.is_empty() {
-                                    "置信度依据风险等级与命中依据综合计算".to_string()
+                                    format!(
+                                        "匹配可信度 {c_band}（{}%），由风险等级与命中依据综合评定",
+                                        it.confidence
+                                    )
                                 } else {
-                                    format!("命中依据：{}", it.basis_text())
+                                    format!(
+                                        "匹配可信度 {c_band}（{}%），命中依据：{}",
+                                        it.confidence,
+                                        it.basis_text()
+                                    )
                                 });
                             let text_color = if it.checked {
                                 TEXT
@@ -388,6 +396,17 @@ pub(super) fn leftover_row(ui: &mut egui::Ui, it: &mut Leftover) {
                                     format!("命中依据：{}", it.basis_text()),
                                     10.8,
                                     mix(MUTED, ACCENT, 0.25),
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        }
+                        if it.confidence < 55 {
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    "证据较弱：很可能不属于该软件（不代表删除有危险），建议先核对路径后再决定",
+                                    10.8,
+                                    ORANGE,
                                 ))
                                 .wrap()
                                 .selectable(false),
@@ -442,7 +461,7 @@ fn confidence_color(c: u8) -> Color32 {
     } else if c >= 55 {
         ORANGE
     } else {
-        RED
+        MUTED
     }
 }
 

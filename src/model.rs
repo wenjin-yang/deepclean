@@ -213,6 +213,17 @@ pub fn confidence_of(risk: Risk, bases: &[MatchBasis]) -> u8 {
     score.clamp(5, 99) as u8
 }
 
+/// 匹配可信度档位：高（≥80）/ 中（55–79）/ 低（<55）。
+pub fn confidence_band(c: u8) -> &'static str {
+    if c >= 80 {
+        "高"
+    } else if c >= 55 {
+        "中"
+    } else {
+        "低"
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Leftover {
     pub kind: LeftoverKind,
