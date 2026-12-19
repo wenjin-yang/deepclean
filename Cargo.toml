@@ -1,6 +1,6 @@
 [package]
 name = "deepclean"
-version = "0.2.1"
+version = "0.3.0"
 edition = "2024"
 description = "DeepClean - Windows 深度卸载与残留痕迹清理工具"
 
