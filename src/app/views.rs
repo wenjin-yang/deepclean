@@ -3,8 +3,6 @@
 use super::*;
 
 impl App {
-
-
     // -----------------------------------------------------------------------
     // 顶栏
     // -----------------------------------------------------------------------
@@ -13,6 +11,7 @@ impl App {
         let mut refresh_clicked = false;
         let mut open_quarantine = false;
         let mut open_disk_clean = false;
+        let mut open_space = false;
         let mut open_log = false;
         let mut update_clicked = false;
         egui::Panel::top("top_bar")
@@ -113,6 +112,19 @@ impl App {
                                     .clicked()
                                 {
                                     open_quarantine = true;
+                                }
+                                ui.add_space(2.0);
+                                if small_action_button(
+                                    ui,
+                                    Some(Icon::Box),
+                                    "磁盘空间",
+                                    ButtonKind::AccentTinted,
+                                    true,
+                                )
+                                .on_hover_text("查看各个磁盘的容量与目录占用分布（只读分析）")
+                                .clicked()
+                                {
+                                    open_space = true;
                                 }
                                 ui.add_space(2.0);
                                 if small_action_button(
@@ -257,6 +269,9 @@ impl App {
             self.show_quarantine = true;
             self.refresh_quarantine();
         }
+        if open_space {
+            self.open_space();
+        }
         if open_disk_clean {
             self.show_disk_clean = true;
             if self.disk_scan.is_none() && self.job.is_none() {
@@ -284,7 +299,6 @@ impl App {
         }
     }
 
-
     // -----------------------------------------------------------------------
     // 左侧软件列表
     // -----------------------------------------------------------------------
@@ -296,11 +310,13 @@ impl App {
         let id = ui.scope_id().with("deepclean_search_input");
         let focused = ui.memory(|m| m.has_focus(id));
         let has_text = !self.search.is_empty();
-        let clear_rect = Rect::from_center_size(
-            pos2(rect.right() - 19.0, rect.center().y),
-            vec2(22.0, 22.0),
+        let clear_rect =
+            Rect::from_center_size(pos2(rect.right() - 19.0, rect.center().y), vec2(22.0, 22.0));
+        let clear_resp = ui.interact(
+            clear_rect,
+            ui.scope_id().with("search_clear"),
+            Sense::click(),
         );
-        let clear_resp = ui.interact(clear_rect, ui.scope_id().with("search_clear"), Sense::click());
         let clear_hovered = has_text && clear_resp.hovered();
 
         let painter = ui.painter().clone();
@@ -349,7 +365,11 @@ impl App {
                 .id(id)
                 .frame(egui::Frame::NONE)
                 .margin(Margin::symmetric(0, 6))
-                .hint_text(RichText::new("搜索名称 / 发布者 / 版本").size(13.0).color(FAINT))
+                .hint_text(
+                    RichText::new("搜索名称 / 发布者 / 版本")
+                        .size(13.0)
+                        .color(FAINT),
+                )
                 .font(FontId::proportional(13.3))
                 .text_color(TEXT)
                 .align(Align2::LEFT_CENTER)
@@ -377,7 +397,6 @@ impl App {
             resp.request_focus();
         }
     }
-
 
     pub(super) fn app_list_panel(&mut self, ui: &mut egui::Ui) {
         let q = self.search.trim().to_lowercase();
@@ -551,7 +570,8 @@ impl App {
             self.current_app = None;
             self.items.clear();
             self.notes.clear();
-            self.scanned = false; self.scan_popup = false;
+            self.scanned = false;
+            self.scan_popup = false;
             self.scan_app_id = None;
             self.last_report = None;
         } else if let Some(idx) = clicked {
@@ -559,7 +579,6 @@ impl App {
             self.select_app(app);
         }
     }
-
 
     // -----------------------------------------------------------------------
     // 右侧主面板
@@ -612,6 +631,19 @@ impl App {
                     cui.add_space(10.0);
                 }
 
+                if self.show_space {
+                    let mut scroll = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .id_salt("space_scroll");
+                    if self.qa.is_some() {
+                        scroll = scroll.vertical_scroll_offset(self.qa_scroll);
+                    }
+                    scroll.show(&mut cui, |ui| {
+                        self.space_ui(ui);
+                    });
+                    return;
+                }
+
                 let Some(app) = self.current_app.clone() else {
                     if self.show_disk_clean {
                         let mut scroll = egui::ScrollArea::vertical()
@@ -652,7 +684,6 @@ impl App {
             });
     }
 
-
     pub(super) fn notice_banner(&mut self, ui: &mut egui::Ui) {
         let Some(n) = self.notice.clone() else {
             return;
@@ -683,7 +714,11 @@ impl App {
             pos2(rect.right() - 16.0 - 10.0, rect.center().y),
             vec2(22.0, 22.0),
         );
-        let close_resp = ui.interact(close_rect, ui.scope_id().with("notice_close"), Sense::click());
+        let close_resp = ui.interact(
+            close_rect,
+            ui.scope_id().with("notice_close"),
+            Sense::click(),
+        );
         let p = ui.painter();
         if n.error {
             p.add(
@@ -727,7 +762,11 @@ impl App {
             1.8,
         );
         let gy = rect.center().y - galley.size().y * 0.5;
-        p.galley(pos2(rect.left() + 16.0 + 22.0 + 18.0, gy), galley, text_color);
+        p.galley(
+            pos2(rect.left() + 16.0 + 22.0 + 18.0, gy),
+            galley,
+            text_color,
+        );
         if close_resp.hovered() {
             p.circle_filled(close_rect.center(), 11.0, alpha(Color32::WHITE, 18));
         }
@@ -743,7 +782,6 @@ impl App {
             self.notice = None;
         }
     }
-
 
     pub(super) fn welcome_ui(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical()
@@ -958,75 +996,51 @@ impl App {
                 }
                 ui.add_space(4.0);
 
-                // 磁盘清理快捷入口：与上方网格同宽对齐，点击整卡进入 C 盘清理页面。
+                // 快捷入口：C 盘清理 + 磁盘空间（并排两张卡片，与上方网格同宽）
                 {
                     let card_h = 46.0;
+                    let entry_gap = 10.0;
+                    let entry_w = ((grid_w - entry_gap) * 0.5).max(120.0);
                     let (area, _) = ui.allocate_exact_size(
                         vec2(ui.available_width(), card_h),
                         Sense::hover(),
                     );
-                    let rect = Rect::from_min_size(
-                        pos2(grid_x, area.top()),
-                        vec2(grid_w, card_h),
+                    let left = Rect::from_min_size(pos2(grid_x, area.top()), vec2(entry_w, card_h));
+                    let right = Rect::from_min_size(
+                        pos2(left.right() + entry_gap, area.top()),
+                        vec2(entry_w, card_h),
                     );
-                    let resp = ui.interact(
-                        rect,
+                    if quick_entry(
+                        ui,
+                        left,
                         ui.scope_id().with("welcome_disk_clean_entry"),
-                        Sense::click(),
-                    );
-                    let p = ui.painter();
-                    let hovered = resp.hovered();
-                    p.rect_filled(rect, 6.0, if hovered { CARD_HOVER } else { CARD });
-                    p.rect_stroke(
-                        rect,
-                        6.0,
-                        Stroke::new(1.0, if hovered { alpha(ACCENT, 120) } else { BORDER }),
-                        StrokeKind::Inside,
-                    );
-                    let tile_rect = Rect::from_min_size(
-                        pos2(rect.left() + 14.0, rect.center().y - 14.0),
-                        vec2(28.0, 28.0),
-                    );
-                    paint_icon_tile_rect(p, tile_rect, Icon::Sparkles, CYAN);
-                    let tx = tile_rect.right() + 12.0;
-                    p.galley(
-                        pos2(tx, rect.center().y - 16.0),
-                        p.layout_no_wrap("C 盘清理".to_owned(), bold_font(12.8), TEXT),
-                        TEXT,
-                    );
-                    p.galley(
-                        pos2(tx, rect.center().y + 1.0),
-                        p.layout_no_wrap(
-                            "扫描临时文件、浏览器缓存与 Windows 更新残留，释放 C 盘空间".to_owned(),
-                            FontId::proportional(11.2),
-                            Color32::PLACEHOLDER,
-                        ),
-                        MUTED,
-                    );
-                    let act_g = p.layout_no_wrap(
-                        "打开 →".to_owned(),
-                        bold_font(12.2),
-                        if hovered { ACCENT_LIGHT } else { ACCENT },
-                    );
-                    p.galley(
-                        pos2(
-                            rect.right() - 14.0 - act_g.size().x,
-                            rect.center().y - act_g.size().y * 0.5,
-                        ),
-                        act_g,
-                        ACCENT,
-                    );
-                    if resp.on_hover_text("只读扫描 · 每类可单独勾选 · 清理前二次确认").clicked() {
+                        Icon::Sparkles,
+                        CYAN,
+                        "C 盘清理",
+                        "清理临时文件、浏览器缓存与更新残留",
+                        "只读扫描 · 每类可单独勾选 · 清理前二次确认",
+                    ) {
                         self.show_disk_clean = true;
                         if self.disk_scan.is_none() && self.job.is_none() {
                             self.start_disk_scan();
                         }
                     }
+                    if quick_entry(
+                        ui,
+                        right,
+                        ui.scope_id().with("welcome_space_entry"),
+                        Icon::Box,
+                        ACCENT,
+                        "磁盘空间",
+                        "查看各个磁盘容量与目录占用分布",
+                        "只读分析 · 矩形树图展示 · 点击目录进入下一级",
+                    ) {
+                        self.open_space();
+                    }
                     ui.add_space(4.0);
                 }
             });
     }
-
 
     pub(super) fn app_details_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp) {
         let busy = self.job.is_some();
@@ -1082,12 +1096,7 @@ impl App {
                     });
                 });
             });
-        paint_top_highlight(
-            ui.painter(),
-            hero_resp.response.rect,
-            16.0,
-            30,
-        );
+        paint_top_highlight(ui.painter(), hero_resp.response.rect, 16.0, 30);
         ui.add_space(12.0);
 
         // ----- 统计小卡片 -----
@@ -1111,22 +1120,24 @@ impl App {
         };
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = gap;
-            stat_tile(ui, tile_w, Icon::Building, VIOLET, "发布者", &publisher)
-                .on_hover_text(if app.publisher.trim().is_empty() {
+            stat_tile(ui, tile_w, Icon::Building, VIOLET, "发布者", &publisher).on_hover_text(
+                if app.publisher.trim().is_empty() {
                     "未登记发布者".to_string()
                 } else {
                     app.publisher.clone()
-                });
+                },
+            );
             stat_tile(ui, tile_w, Icon::Tag, CYAN, "版本", &version)
                 .on_hover_text(format!("版本：{version}"));
             stat_tile(ui, tile_w, Icon::Box, ORANGE, "占用空间", &size_text)
                 .on_hover_text("来自注册表 EstimatedSize，可能与实际占用略有出入");
-            stat_tile(ui, tile_w, Icon::Calendar, GREEN, "安装日期", &date_text)
-                .on_hover_text(if app.install_date.trim().is_empty() {
+            stat_tile(ui, tile_w, Icon::Calendar, GREEN, "安装日期", &date_text).on_hover_text(
+                if app.install_date.trim().is_empty() {
                     "未登记安装日期".to_string()
                 } else {
                     format!("原始值：{}", app.install_date)
-                });
+                },
+            );
         });
         ui.add_space(12.0);
 
@@ -1259,8 +1270,12 @@ impl App {
         self.scan_section_ui(ui, app, true);
     }
 
-
-    pub(super) fn scan_section_ui(&mut self, ui: &mut egui::Ui, app: &InstalledApp, show_header: bool) {
+    pub(super) fn scan_section_ui(
+        &mut self,
+        ui: &mut egui::Ui,
+        app: &InstalledApp,
+        show_header: bool,
+    ) {
         if show_header {
             section_header(
                 ui,
@@ -1409,8 +1424,14 @@ impl App {
                 });
             paint_top_highlight(ui.painter(), ok_resp.response.rect, 14.0, 22);
             ui.add_space(10.0);
-            if small_action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
-                .clicked()
+            if small_action_button(
+                ui,
+                Some(Icon::Refresh),
+                "重新扫描",
+                ButtonKind::Neutral,
+                !busy,
+            )
+            .clicked()
             {
                 let a = app.clone();
                 self.start_scan(a);
@@ -1459,7 +1480,12 @@ impl App {
                             ui.horizontal_wrapped(|ui| {
                                 ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
                                 ui.label(bold(format!("发现 {total} 项残留"), 15.5, TEXT));
-                                badge_icon(ui, &format!("已选 {checked_count} 项"), GREEN, Icon::Check);
+                                badge_icon(
+                                    ui,
+                                    &format!("已选 {checked_count} 项"),
+                                    GREEN,
+                                    Icon::Check,
+                                );
                                 badge_icon(
                                     ui,
                                     &format!("已选约 {}", util::format_size(checked_bytes)),
@@ -1508,13 +1534,7 @@ impl App {
                     let bar_w = (ui.available_width() - pct_w).max(60.0);
                     let (bar_rect, bar_resp) =
                         ui.allocate_exact_size(vec2(bar_w, 8.0), Sense::hover());
-                    paint_progress_bar(
-                        ui.painter(),
-                        bar_rect,
-                        ratio,
-                        CARD_ALT,
-                        ACCENT,
-                    );
+                    paint_progress_bar(ui.painter(), bar_rect, ratio, CARD_ALT, ACCENT);
                     bar_resp.on_hover_text("已选残留占全部残留的空间比例");
                     ui.add(
                         egui::Label::new(bold(
@@ -1552,13 +1572,18 @@ impl App {
                     {
                         do_permanent = true;
                     }
-                    if action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
-                        .clicked()
+                    if action_button(
+                        ui,
+                        Some(Icon::Refresh),
+                        "重新扫描",
+                        ButtonKind::Neutral,
+                        !busy,
+                    )
+                    .clicked()
                     {
                         do_rescan = true;
                     }
-                    let (sep_rect, _) =
-                        ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                    let (sep_rect, _) = ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
                     ui.painter().rect_filled(sep_rect, 0.5, BORDER);
                     if text_button(ui, "全选", ACCENT_LIGHT).clicked() {
                         select_all = true;
@@ -1670,9 +1695,9 @@ impl App {
             let full_w = ui.available_width();
             let (hrect, hresp) = ui.allocate_exact_size(vec2(full_w, 46.0), Sense::click());
             let hovered = hresp.hovered();
-            let hover_t = ui
-                .ctx()
-                .animate_bool_with_time(hresp.id.with("group_hover"), hovered, 0.12);
+            let hover_t =
+                ui.ctx()
+                    .animate_bool_with_time(hresp.id.with("group_hover"), hovered, 0.12);
             {
                 let p = ui.painter();
                 let fill = if open {
@@ -1686,12 +1711,7 @@ impl App {
                     BORDER
                 };
                 p.rect_filled(hrect, 12.0, fill);
-                p.rect_stroke(
-                    hrect,
-                    12.0,
-                    Stroke::new(1.0, border),
-                    StrokeKind::Inside,
-                );
+                p.rect_stroke(hrect, 12.0, Stroke::new(1.0, border), StrokeKind::Inside);
                 paint_top_highlight(p, hrect, 12.0, if open { 24 } else { 14 });
                 if open {
                     let bar = Rect::from_min_size(
@@ -1713,7 +1733,8 @@ impl App {
                     if open || hovered { TEXT } else { MUTED },
                     1.8,
                 );
-                let tile = Rect::from_min_size(pos2(hrect.left() + 35.0, cy - 12.0), vec2(24.0, 24.0));
+                let tile =
+                    Rect::from_min_size(pos2(hrect.left() + 35.0, cy - 12.0), vec2(24.0, 24.0));
                 if open {
                     ui::paint_glow(p, tile.center(), 18.0, color, 0.22);
                 }
@@ -1726,18 +1747,19 @@ impl App {
                 p.galley(
                     pos2(tile.right() + 9.0, cy - title_g.size().y * 0.5),
                     title_g,
-                    if open { TEXT } else { mix(TEXT_SOFT, TEXT, hover_t) },
+                    if open {
+                        TEXT
+                    } else {
+                        mix(TEXT_SOFT, TEXT, hover_t)
+                    },
                 );
                 let right_text = format!(
                     "{group_checked}/{} 已选  ·  {}",
                     indices.len(),
                     util::format_size(group_bytes)
                 );
-                let rg = p.layout_no_wrap(
-                    right_text,
-                    FontId::proportional(11.8),
-                    Color32::PLACEHOLDER,
-                );
+                let rg =
+                    p.layout_no_wrap(right_text, FontId::proportional(11.8), Color32::PLACEHOLDER);
                 p.galley(
                     pos2(hrect.right() - 14.0 - rg.size().x, cy - rg.size().y * 0.5),
                     rg,
@@ -1846,11 +1868,7 @@ impl App {
                             ACCENT,
                             Icon::Box,
                         );
-                        badge(
-                            ui,
-                            &format!("总容量 {}", util::format_size(total)),
-                            MUTED,
-                        );
+                        badge(ui, &format!("总容量 {}", util::format_size(total)), MUTED);
                         let used = total.saturating_sub(free);
                         let pct = if total > 0 {
                             used as f64 / total as f64 * 100.0
@@ -1890,14 +1908,13 @@ impl App {
         }
 
         // 磁盘任务进度
-        let disk_job: Option<(String, Option<String>)> = self.job.as_ref().and_then(|job| {
-            match job.kind {
+        let disk_job: Option<(String, Option<String>)> =
+            self.job.as_ref().and_then(|job| match job.kind {
                 JobKind::DiskScan | JobKind::DiskClean => {
                     Some((job.label.clone(), job.log.last().cloned()))
                 }
                 _ => None,
-            }
-        });
+            });
         if let Some((label, last)) = disk_job {
             egui::Frame::NONE
                 .fill(CARD)
@@ -2027,8 +2044,14 @@ impl App {
                     });
                 });
             ui.add_space(10.0);
-            if small_action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
-                .clicked()
+            if small_action_button(
+                ui,
+                Some(Icon::Refresh),
+                "重新扫描",
+                ButtonKind::Neutral,
+                !busy,
+            )
+            .clicked()
             {
                 do_scan = true;
             }
@@ -2133,61 +2156,7 @@ impl App {
             }
         }
 
-        // 空间分布矩阵（面积与占用空间成正比，点击方块切换勾选）
-        let mut toggled: Option<usize> = None;
-        if let Some(scan) = &self.disk_scan
-            && !scan.items.is_empty()
-        {
-            section_header(
-                ui,
-                Icon::Box,
-                CYAN,
-                "空间分布",
-                Some("面积与占用空间成正比 · 点击方块切换勾选"),
-            );
-            ui.add_space(8.0);
-            egui::Frame::NONE
-                .fill(CARD)
-                .stroke(Stroke::new(1.0, BORDER))
-                .corner_radius(6.0)
-                .inner_margin(Margin::same(12))
-                .shadow(SHADOW_CARD)
-                .show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.horizontal_wrapped(|ui| {
-                        ui.spacing_mut().item_spacing = vec2(12.0, 5.0);
-                        for cat in diskclean::JunkCategory::ALL {
-                            let total: u64 = scan
-                                .items
-                                .iter()
-                                .filter(|i| i.category == cat)
-                                .map(|i| i.size)
-                                .sum();
-                            if total == 0 {
-                                continue;
-                            }
-                            let color = junk_category_color(cat);
-                            let (dot, _) =
-                                ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                            ui.painter().rect_filled(dot, 2.0, color);
-                            ui.label(label_text(
-                                format!("{} {}", cat.label(), util::format_size(total)),
-                                11.4,
-                                TEXT_SOFT,
-                            ));
-                        }
-                    });
-                    ui.add_space(8.0);
-                    toggled = treemap_ui(ui, &scan.items);
-                });
-            ui.add_space(12.0);
-        }
-        if let Some(idx) = toggled
-            && let Some(scan) = &mut self.disk_scan
-            && let Some(it) = scan.items.get_mut(idx)
-        {
-            it.checked = !it.checked;
-        }
+        // 空间分布矩阵已移入独立的「磁盘空间」页面。
 
         // 清理报告
         if let Some(rep) = self.disk_report.clone() {
@@ -2266,6 +2235,471 @@ impl App {
             self.show_disk_clean = false;
         }
     }
+    pub(super) fn space_ui(&mut self, ui: &mut egui::Ui) {
+        let mut do_close = false;
+        let mut do_refresh = false;
+        let mut pick_drive: Option<(String, PathBuf)> = None;
+        let mut nav_to: Option<PathBuf> = None;
+
+        // ----- 标题行 -----
+        egui::Frame::NONE
+            .inner_margin(Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    paint_icon_tile(ui, Icon::Box, 34.0, CYAN);
+                    ui.add_space(2.0);
+                    ui.vertical(|ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.label(bold("磁盘空间", 18.0, TEXT));
+                        ui.label(label_text(
+                            "只读分析 · 查看各个磁盘的容量与目录占用分布",
+                            12.0,
+                            MUTED,
+                        ));
+                    });
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if action_button(ui, Some(Icon::Close), "关闭", ButtonKind::Neutral, true)
+                            .clicked()
+                        {
+                            do_close = true;
+                        }
+                        ui.add_space(2.0);
+                        if action_button(
+                            ui,
+                            Some(Icon::Refresh),
+                            "刷新磁盘",
+                            ButtonKind::Neutral,
+                            self.job.is_none(),
+                        )
+                        .clicked()
+                        {
+                            do_refresh = true;
+                        }
+                    });
+                });
+            });
+        ui.add_space(6.0);
+
+        // ----- 磁盘卡片列表 -----
+        let drives = self.drives.clone();
+        if drives.is_empty() {
+            egui::Frame::NONE
+                .fill(CARD_ALT)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(14, 12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(label_text("未检测到可用的本地固定磁盘。", 12.0, MUTED));
+                });
+        } else {
+            let gap = 10.0;
+            let cols = if drives.len() == 1 { 1 } else { 2 };
+            let tile_w = if cols == 1 {
+                ui.available_width()
+            } else {
+                ((ui.available_width() - gap) * 0.5).max(180.0)
+            };
+            let tile_h = 78.0;
+            let rows = drives.len().div_ceil(cols);
+            let (area, _) = ui.allocate_exact_size(
+                vec2(
+                    ui.available_width(),
+                    tile_h * rows as f32 + gap * (rows as f32 - 1.0),
+                ),
+                Sense::hover(),
+            );
+            for (i, d) in drives.iter().enumerate() {
+                let col = i % cols;
+                let row = i / cols;
+                let rect = Rect::from_min_size(
+                    pos2(
+                        area.left() + col as f32 * (tile_w + gap),
+                        area.top() + row as f32 * (tile_h + gap),
+                    ),
+                    vec2(tile_w, tile_h),
+                );
+                let selected = self.space_drive.as_deref() == Some(d.letter.as_str());
+                let resp = ui.interact(
+                    rect,
+                    ui.scope_id().with(("drive_card", i)),
+                    Sense::click(),
+                );
+                let hovered = resp.hovered();
+                let p = ui.painter();
+                p.rect_filled(rect, 6.0, if selected || hovered { CARD_HOVER } else { CARD });
+                p.rect_stroke(
+                    rect,
+                    6.0,
+                    Stroke::new(
+                        1.0,
+                        if selected {
+                            alpha(ACCENT, 180)
+                        } else if hovered {
+                            alpha(ACCENT, 110)
+                        } else {
+                            BORDER
+                        },
+                    ),
+                    StrokeKind::Inside,
+                );
+                let inner = rect.shrink2(vec2(12.0, 10.0));
+                let label = if d.label.trim().is_empty() {
+                    "本地磁盘"
+                } else {
+                    d.label.trim()
+                };
+                p.text(
+                    inner.left_top(),
+                    Align2::LEFT_TOP,
+                    format!("{}  {}", d.letter, label),
+                    bold_font(13.5),
+                    TEXT,
+                );
+                p.text(
+                    inner.right_top(),
+                    Align2::RIGHT_TOP,
+                    format!("可用 {}", util::format_size(d.free)),
+                    FontId::proportional(11.4),
+                    ACCENT_LIGHT,
+                );
+                // 使用率进度条
+                let ratio = if d.total > 0 {
+                    (d.used() as f32 / d.total as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let bar = Rect::from_min_size(
+                    pos2(inner.left(), inner.top() + 27.0),
+                    vec2(inner.width(), 6.0),
+                );
+                p.rect_filled(bar, 3.0, INPUT_BG);
+                let bar_color = if ratio >= 0.9 {
+                    RED
+                } else if ratio >= 0.75 {
+                    ORANGE
+                } else {
+                    ACCENT
+                };
+                if ratio > 0.0 {
+                    let fill = Rect::from_min_size(
+                        bar.min,
+                        vec2((bar.width() * ratio).max(2.0), bar.height()),
+                    );
+                    p.rect_filled(fill, 3.0, bar_color);
+                }
+                p.text(
+                    pos2(inner.left(), inner.bottom()),
+                    Align2::LEFT_BOTTOM,
+                    format!(
+                        "已用 {} / 共 {}",
+                        util::format_size(d.used()),
+                        util::format_size(d.total)
+                    ),
+                    FontId::proportional(10.8),
+                    MUTED,
+                );
+                p.text(
+                    pos2(inner.right(), inner.bottom()),
+                    Align2::RIGHT_BOTTOM,
+                    format!("{:.0}%", ratio * 100.0),
+                    bold_font(11.2),
+                    bar_color,
+                );
+                let tip = format!(
+                    "{} · 已用 {} / 共 {}\n剩余 {}（已用 {:.1}%）\n点击查看此磁盘的目录占用",
+                    d.letter,
+                    util::format_size(d.used()),
+                    util::format_size(d.total),
+                    util::format_size(d.free),
+                    ratio * 100.0
+                );
+                if resp.on_hover_text(tip).clicked() {
+                    pick_drive = Some((d.letter.clone(), d.root.clone()));
+                }
+            }
+            ui.add_space(10.0);
+        }
+
+        // ----- 当前目录面包屑 -----
+        let cur_path = self
+            .space_scan
+            .as_ref()
+            .map(|s| s.path.clone())
+            .or_else(|| self.selected_drive_root());
+        if let Some(cur) = cur_path {
+            let parts = space::breadcrumb_parts(&cur);
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(12, 8))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+                        let mut crumb: Option<PathBuf> = None;
+                        let last_idx = parts.len().saturating_sub(1);
+                        for (i, (name, path)) in parts.iter().enumerate() {
+                            if i > 0 {
+                                ui.label(label_text("›", 12.0, FAINT));
+                            }
+                            let is_last = i == last_idx;
+                            let color = if is_last { TEXT } else { ACCENT_LIGHT };
+                            if text_button(ui, name, color).clicked() && !is_last {
+                                crumb = Some(path.clone());
+                            }
+                        }
+                        if let Some(p) = crumb {
+                            nav_to = Some(p);
+                        }
+                        let parent = cur.parent().filter(|p| *p != cur).map(|p| p.to_path_buf());
+                        if let Some(parent) = parent {
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if text_button(ui, "↑ 上一级", ACCENT_LIGHT).clicked() {
+                                    nav_to = Some(parent);
+                                }
+                            });
+                        }
+                    });
+                });
+            ui.add_space(10.0);
+        }
+
+        // ----- 扫描状态 / 当前目录结果 -----
+        let busy_space = self
+            .job
+            .as_ref()
+            .map(|j| matches!(j.kind, JobKind::SpaceScan))
+            .unwrap_or(false);
+        if busy_space {
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(14))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(15.0).color(ACCENT));
+                        ui.add_space(4.0);
+                        ui.label(label_text(
+                            "正在统计目录大小（只读），大目录可能需要几秒…",
+                            12.2,
+                            TEXT_SOFT,
+                        ));
+                    });
+                });
+            ui.add_space(10.0);
+        }
+        if let Some(scan) = self.space_scan.clone() {
+            // 概览行
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(12, 9))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(14.0, 6.0);
+                        ui.label(label_text(
+                            format!("当前目录共 {} 个文件", scan.total_files),
+                            11.6,
+                            TEXT_SOFT,
+                        ));
+                        ui.label(label_text(
+                            format!("占用 {}", util::format_size(scan.total_size)),
+                            11.6,
+                            ACCENT_LIGHT,
+                        ));
+                        ui.label(label_text(
+                            format!("{} 个子项", scan.entries.len()),
+                            11.6,
+                            MUTED,
+                        ));
+                        if scan.denied > 0 {
+                            ui.label(label_text(
+                                format!("{} 个子项无权限读取", scan.denied),
+                                11.6,
+                                MUTED,
+                            ));
+                        }
+                    });
+                });
+            ui.add_space(10.0);
+
+            // 矩形树图
+            if !scan.entries.is_empty() {
+                let mut clicked_tile: Option<usize> = None;
+                egui::Frame::NONE
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(12))
+                    .shadow(SHADOW_CARD)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(bold("占用分布", 13.0, TEXT));
+                            ui.label(label_text(
+                                "面积与占用空间成正比 · 点击目录方块进入下一级",
+                                11.2,
+                                MUTED,
+                            ));
+                        });
+                        ui.add_space(8.0);
+                        clicked_tile = space_treemap_ui(ui, &scan);
+                    });
+                if let Some(idx) = clicked_tile
+                    && let Some(e) = scan.entries.get(idx)
+                    && e.is_dir
+                    && !e.is_aggregate
+                {
+                    nav_to = Some(e.path.clone());
+                }
+                ui.add_space(12.0);
+
+                // 占用排行列表
+                section_header(
+                    ui,
+                    Icon::Box,
+                    CYAN,
+                    "占用排行",
+                    Some("点击目录行进入下一级"),
+                );
+                ui.add_space(8.0);
+                egui::Frame::NONE
+                    .fill(CARD)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(8))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 2.0;
+                        let mut row_click: Option<PathBuf> = None;
+                        for (idx, e) in scan.entries.iter().enumerate() {
+                            if space_entry_row(ui, idx, e, scan.total_size) {
+                                row_click = Some(e.path.clone());
+                            }
+                        }
+                        if let Some(p) = row_click {
+                            nav_to = Some(p);
+                        }
+                    });
+                ui.add_space(10.0);
+            }
+
+            // 说明
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(10.0, 4.0);
+                ui.label(label_text(
+                    "只读分析：不会修改、移动或删除任何文件。",
+                    11.2,
+                    MUTED,
+                ));
+                ui.label(label_text(
+                    "符号链接 / 联接点不计入，避免重复统计。",
+                    11.2,
+                    MUTED,
+                ));
+            });
+            ui.add_space(4.0);
+        } else if !busy_space {
+            egui::Frame::NONE
+                .fill(CARD_ALT)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(14, 12))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.label(label_text(
+                        "选择上方磁盘查看目录占用分布。",
+                        12.0,
+                        MUTED,
+                    ));
+                });
+        }
+
+        if do_close {
+            self.show_space = false;
+        }
+        if do_refresh {
+            self.space_cache.clear();
+            self.refresh_drives();
+            if let Some(root) = self.selected_drive_root() {
+                self.space_scan = None;
+                self.start_space_scan(root);
+            }
+        }
+        if let Some((letter, root)) = pick_drive {
+            self.select_drive(letter, root);
+        }
+        if let Some(p) = nav_to {
+            self.space_scan = None;
+            self.start_space_scan(p);
+        }
+    }
+}
+
+/// 欢迎页快捷入口卡片（整卡可点），返回是否被点击。
+#[allow(clippy::too_many_arguments)]
+fn quick_entry(
+    ui: &mut egui::Ui,
+    rect: Rect,
+    id: egui::Id,
+    icon: Icon,
+    color: Color32,
+    title: &str,
+    desc: &str,
+    tip: &str,
+) -> bool {
+    let resp = ui.interact(rect, id, Sense::click());
+    let p = ui.painter();
+    let hovered = resp.hovered();
+    p.rect_filled(rect, 6.0, if hovered { CARD_HOVER } else { CARD });
+    p.rect_stroke(
+        rect,
+        6.0,
+        Stroke::new(1.0, if hovered { alpha(color, 150) } else { BORDER }),
+        StrokeKind::Inside,
+    );
+    let tile_rect = Rect::from_min_size(
+        pos2(rect.left() + 12.0, rect.center().y - 14.0),
+        vec2(28.0, 28.0),
+    );
+    paint_icon_tile_rect(p, tile_rect, icon, color);
+    let tx = tile_rect.right() + 10.0;
+    let text_w = (rect.right() - 12.0 - tx - 46.0).max(40.0);
+    p.galley(
+        pos2(tx, rect.center().y - 17.0),
+        p.layout_no_wrap(title.to_owned(), bold_font(12.6), TEXT),
+        TEXT,
+    );
+    let budget = ((text_w / 11.0).max(4.0)) as usize;
+    p.galley(
+        pos2(tx, rect.center().y + 1.0),
+        p.layout_no_wrap(
+            util::truncate(desc, budget),
+            FontId::proportional(11.0),
+            Color32::PLACEHOLDER,
+        ),
+        MUTED,
+    );
+    let act = p.layout_no_wrap(
+        "打开 →".to_owned(),
+        bold_font(11.8),
+        if hovered { ACCENT_LIGHT } else { color },
+    );
+    p.galley(
+        pos2(
+            rect.right() - 12.0 - act.size().x,
+            rect.center().y - act.size().y * 0.5,
+        ),
+        act,
+        color,
+    );
+    resp.on_hover_text(tip).clicked()
 }
 
 /// C 盘清理报告卡片。
@@ -2290,10 +2724,7 @@ fn render_disk_report(ui: &mut egui::Ui, rep: &DiskCleanReport) {
                     ui.spacing_mut().item_spacing.y = 3.0;
                     ui.label(bold("C 盘清理报告", 14.5, TEXT));
                     ui.label(label_text(
-                        format!(
-                            "完成时间：{} · 已选 {} 项",
-                            rep.finished_at, rep.selected
-                        ),
+                        format!("完成时间：{} · 已选 {} 项", rep.finished_at, rep.selected),
                         11.2,
                         FAINT,
                     ));
@@ -2302,7 +2733,12 @@ fn render_disk_report(ui: &mut egui::Ui, rep: &DiskCleanReport) {
             ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
-                badge_icon(ui, &format!("成功 {} 项", rep.removed_items), GREEN, Icon::Check);
+                badge_icon(
+                    ui,
+                    &format!("成功 {} 项", rep.removed_items),
+                    GREEN,
+                    Icon::Check,
+                );
                 badge_icon(
                     ui,
                     &format!("删除 {} 个文件", rep.removed_files),
@@ -2389,11 +2825,13 @@ fn render_disk_report(ui: &mut egui::Ui, rep: &DiskCleanReport) {
         });
 }
 
-fn junk_category_color(cat: diskclean::JunkCategory) -> Color32 {
-    match cat {
-        diskclean::JunkCategory::SystemTemp => ACCENT,
-        diskclean::JunkCategory::BrowserCache => CYAN,
-        diskclean::JunkCategory::WindowsUpdate => VIOLET,
+/// 空间条目配色（轮换类别色；聚合项用中性灰色）。
+fn space_entry_color(idx: usize, e: &space::SpaceEntry) -> Color32 {
+    const PALETTE: [Color32; 6] = [ACCENT, CYAN, VIOLET, GREEN, ORANGE, ACCENT_LIGHT];
+    if e.is_aggregate {
+        MUTED
+    } else {
+        PALETTE[idx % PALETTE.len()]
     }
 }
 
@@ -2454,25 +2892,97 @@ fn treemap_layout(area: Rect, entries: &[(usize, f64)]) -> Vec<(usize, Rect)> {
     out
 }
 
-/// 绘制空间分布矩形树图，返回被点击切换的条目下标。
-fn treemap_ui(ui: &mut egui::Ui, items: &[diskclean::JunkItem]) -> Option<usize> {
-    let width = ui.available_width().max(120.0);
-    let height = (width * 0.42).clamp(200.0, 340.0);
+/// 占用排行列表行（目录可点击进入下一级），返回是否被点击。
+fn space_entry_row(ui: &mut egui::Ui, idx: usize, e: &space::SpaceEntry, total: u64) -> bool {
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    let clickable = e.is_dir && !e.is_aggregate;
+    let resp = if clickable {
+        ui.interact(rect, ui.scope_id().with(("space_row", idx)), Sense::click())
+    } else {
+        ui.interact(rect, ui.scope_id().with(("space_row", idx)), Sense::hover())
+    };
+    let hovered = resp.hovered() && clickable;
+    let p = ui.painter();
+    if hovered {
+        p.rect_filled(rect, 4.0, CARD_HOVER);
+    }
+    let color = space_entry_color(idx, e);
+    let dot = Rect::from_center_size(
+        pos2(rect.left() + 10.0, rect.center().y),
+        vec2(8.0, 8.0),
+    );
+    p.rect_filled(dot, 2.0, color);
+    let name_w = (rect.width() - 22.0 - 190.0).max(60.0);
+    let budget = ((name_w / 11.5).max(4.0)) as usize;
+    p.text(
+        pos2(rect.left() + 20.0, rect.center().y),
+        Align2::LEFT_CENTER,
+        util::truncate(&e.name, budget),
+        bold_font(12.0),
+        if e.is_aggregate { MUTED } else { TEXT },
+    );
+    let share = if total > 0 {
+        e.size as f64 / total as f64 * 100.0
+    } else {
+        0.0
+    };
+    p.text(
+        pos2(rect.right() - 8.0, rect.center().y),
+        Align2::RIGHT_CENTER,
+        format!(
+            "{}  ·  {:.1}%  ·  {} 个文件",
+            util::format_size(e.size),
+            share,
+            e.file_count
+        ),
+        FontId::proportional(11.2),
+        if hovered { ACCENT_LIGHT } else { TEXT_SOFT },
+    );
+    let tip = format!(
+        "{}\n{}\n{} · {} 个文件{}",
+        e.name,
+        e.path.display(),
+        util::format_size(e.size),
+        e.file_count,
+        if clickable {
+            "\n点击进入下一级"
+        } else if e.is_aggregate {
+            "\n其余较小条目已合并显示"
+        } else {
+            ""
+        }
+    );
+    let resp = resp.on_hover_text(tip);
+    let resp = if clickable {
+        resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+    } else {
+        resp
+    };
+    resp.clicked() && clickable
+}
+
+/// 绘制目录占用矩形树图，返回被点击的条目下标。
+fn space_treemap_ui(ui: &mut egui::Ui, scan: &space::DirScan) -> Option<usize> {
+    let width = ui.available_width().max(160.0);
+    let height = (width * 0.42).clamp(220.0, 360.0);
     let (area, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
-    let entries: Vec<(usize, f64)> = items
+    let entries: Vec<(usize, f64)> = scan
+        .entries
         .iter()
         .enumerate()
-        .map(|(i, it)| (i, it.size.max(it.file_count as u64).max(1) as f64))
+        .map(|(i, e)| (i, e.size.max(1) as f64))
         .collect();
     let tiles = treemap_layout(area, &entries);
     let painter = ui.painter().clone();
-    let mut clicked = None;
     let total_weight: f64 = entries.iter().map(|e| e.1).sum::<f64>().max(f64::EPSILON);
-    // 使用不透明深色底混合类别色，保证半透明窗口下色块依然鲜明。
     let tile_base = Color32::from_rgb(30, 33, 42);
+    let mut clicked = None;
 
     for (idx, rect) in tiles {
-        let it = &items[idx];
+        let Some(e) = scan.entries.get(idx) else {
+            continue;
+        };
         let gap = if rect.width() > 14.0 && rect.height() > 14.0 {
             2.0
         } else if rect.width() > 6.0 && rect.height() > 6.0 {
@@ -2484,46 +2994,43 @@ fn treemap_ui(ui: &mut egui::Ui, items: &[diskclean::JunkItem]) -> Option<usize>
         if r.width() < 1.0 || r.height() < 1.0 {
             continue;
         }
+        let clickable = e.is_dir && !e.is_aggregate;
+        let sense = if clickable {
+            Sense::click()
+        } else {
+            Sense::hover()
+        };
         let resp = ui.interact(
             rect,
-            ui.scope_id().with(("treemap_tile", idx)),
-            Sense::click(),
+            ui.scope_id().with(("space_tile", idx)),
+            sense,
         );
         let hovered = resp.hovered();
-        let color = junk_category_color(it.category);
-        let fill = if it.checked {
-            if hovered {
-                mix(tile_base, color, 0.76)
-            } else {
-                mix(tile_base, color, 0.60)
-            }
+        let color = space_entry_color(idx, e);
+        let fill = if e.is_aggregate {
+            mix(tile_base, color, if hovered { 0.28 } else { 0.16 })
         } else if hovered {
-            mix(tile_base, color, 0.32)
+            mix(tile_base, color, 0.78)
+        } else if e.is_dir {
+            mix(tile_base, color, 0.58)
         } else {
-            mix(tile_base, color, 0.15)
+            mix(tile_base, color, 0.40)
         };
-        let stroke = if hovered {
+        let stroke = if hovered && clickable {
             Stroke::new(1.2, alpha(color, 240))
-        } else if it.checked {
+        } else if clickable {
             Stroke::new(1.0, alpha(color, 185))
         } else {
             Stroke::new(1.0, BORDER)
         };
         painter.rect_filled(r, 4.0, fill);
         painter.rect_stroke(r, 4.0, stroke, StrokeKind::Inside);
-        if it.checked && r.width() > 10.0 && r.height() > 10.0 {
-            let bar = Rect::from_min_max(
-                pos2(r.left() + 3.0, r.top() + 4.0),
-                pos2(r.left() + 5.0, r.bottom() - 4.0),
-            );
-            painter.rect_filled(bar, 1.0, alpha(Color32::WHITE, 110));
-        }
-        let text_color = if it.checked { TEXT } else { TEXT_SOFT };
+        let text_color = if e.is_aggregate { TEXT_SOFT } else { TEXT };
         let tp = painter.with_clip_rect(r.shrink(2.0));
-        if r.width() >= 56.0 && r.height() >= 24.0 {
+        if r.width() >= 52.0 && r.height() >= 22.0 {
             let title_size = if r.height() > 70.0 { 12.5 } else { 11.0 };
             let budget = ((r.width() - 16.0) / (title_size * 0.68)).max(2.0) as usize;
-            let title = util::truncate(&it.source, budget);
+            let title = util::truncate(&e.name, budget);
             tp.text(
                 pos2(r.left() + 8.0, r.top() + 6.0),
                 Align2::LEFT_TOP,
@@ -2532,39 +3039,55 @@ fn treemap_ui(ui: &mut egui::Ui, items: &[diskclean::JunkItem]) -> Option<usize>
                 text_color,
             );
         }
-        if r.width() >= 56.0 && r.height() >= 44.0 {
+        if r.width() >= 52.0 && r.height() >= 42.0 {
             tp.text(
                 pos2(r.left() + 8.0, r.bottom() - 6.0),
                 Align2::LEFT_BOTTOM,
-                util::format_size(it.size),
+                util::format_size(e.size),
                 FontId::proportional(10.5),
-                if it.checked { TEXT } else { TEXT_SOFT },
+                text_color,
             );
         }
         if r.width() >= 84.0 && r.height() >= 64.0 {
-            let share = it.size.max(it.file_count as u64) as f64 / total_weight * 100.0;
+            let share = e.size as f64 / total_weight * 100.0;
             tp.text(
                 pos2(r.left() + 8.0, r.top() + 22.0),
                 Align2::LEFT_TOP,
                 format!("{share:.1}%"),
                 FontId::proportional(10.2),
-                if it.checked {
-                    mix(Color32::WHITE, color, 0.55)
-                } else {
+                if e.is_aggregate {
                     MUTED
+                } else {
+                    mix(Color32::WHITE, color, 0.45)
                 },
             );
         }
         let tip = format!(
-            "{}（{}）\n{}\n{} · {} 个文件\n{}",
-            it.source,
-            if it.checked { "已勾选" } else { "未勾选" },
-            it.display,
-            util::format_size(it.size),
-            it.file_count,
-            it.note
+            "{}\n{}\n{}\n{} · {} 个文件{}",
+            e.name,
+            if clickable {
+                "目录"
+            } else if e.is_aggregate {
+                "聚合的小项"
+            } else {
+                "文件"
+            },
+            e.path.display(),
+            util::format_size(e.size),
+            e.file_count,
+            if clickable {
+                "\n点击进入下一级"
+            } else {
+                ""
+            }
         );
-        if resp.on_hover_text(tip).clicked() {
+        let resp = resp.on_hover_text(tip);
+        let resp = if clickable {
+            resp.on_hover_cursor(egui::CursorIcon::PointingHand)
+        } else {
+            resp
+        };
+        if resp.clicked() {
             clicked = Some(idx);
         }
     }

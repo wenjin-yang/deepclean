@@ -1,5 +1,6 @@
 ﻿//! 图形界面（egui / eframe 0.38）。
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +15,7 @@ use egui::{
 
 use crate::clean;
 use crate::diskclean::{self, DiskCleanReport, DiskScan};
+use crate::space;
 use crate::icons;
 use crate::log;
 use crate::model::{
@@ -85,6 +87,7 @@ enum BgEvent {
     CleanDone(InstalledApp, Result<CleanReport, String>),
     DiskScanDone(DiskScan),
     DiskCleanDone(DiskCleanReport),
+    SpaceScanDone(space::DirScan),
     RestoreDone(PathBuf, RestoreReport),
     PurgeDone(PathBuf, Result<(), String>),
     /// 查询更新结果 + 是否用户手动触发
@@ -100,6 +103,7 @@ enum JobKind {
     Clean,
     DiskScan,
     DiskClean,
+    SpaceScan,
     Restore,
     Purge,
 }
@@ -241,6 +245,17 @@ struct App {
     /// 最近一次 C 盘清理报告。
     disk_report: Option<DiskCleanReport>,
 
+    /// 是否展示「磁盘空间」页面（独立功能，查看各磁盘与目录占用）。
+    show_space: bool,
+    /// 固定磁盘列表。
+    drives: Vec<space::DriveInfo>,
+    /// 当前选中的盘符（如 `C:`）。
+    space_drive: Option<String>,
+    /// 当前目录的空间分析结果。
+    space_scan: Option<space::DirScan>,
+    /// 已访问目录的扫描缓存。
+    space_cache: HashMap<PathBuf, space::DirScan>,
+
     /// 仅在设置 `DEEPCLEAN_QA_SHOT=<目录>` 时启用：自动切换状态并逐张截图，用于界面回归检查。
     qa: Option<QaRun>,
     qa_scroll: f32,
@@ -289,6 +304,8 @@ const QA_SCENES: &[QaScene] = &[
     QaScene { name: "11_disk_clean_scrolled", kind: 10, scroll: 420.0 },
     QaScene { name: "12_disk_dialog", kind: 11, scroll: 0.0 },
     QaScene { name: "13_disk_report", kind: 12, scroll: 300.0 },
+    QaScene { name: "14_space", kind: 13, scroll: 0.0 },
+    QaScene { name: "15_space_scrolled", kind: 13, scroll: 430.0 },
 ];
 
 mod dialogs;
@@ -360,6 +377,11 @@ impl App {
             show_disk_clean: false,
             disk_scan: None,
             disk_report: None,
+            show_space: false,
+            drives: Vec::new(),
+            space_drive: None,
+            space_scan: None,
+            space_cache: HashMap::new(),
             qa: std::env::var_os("DEEPCLEAN_QA_SHOT").map(|d| QaRun {
                 dir: PathBuf::from(d),
                 stage: 0,
@@ -679,6 +701,75 @@ impl App {
 
 
     // -----------------------------------------------------------------------
+    // 磁盘空间分析
+    // -----------------------------------------------------------------------
+
+    /// 刷新固定磁盘列表（容量信息）。
+    pub(super) fn refresh_drives(&mut self) {
+        self.drives = space::drives();
+    }
+
+    /// 打开独立的「磁盘空间」页面。
+    pub(super) fn open_space(&mut self) {
+        self.show_space = true;
+        self.show_disk_clean = false;
+        self.refresh_drives();
+        if self.space_drive.is_none() {
+            self.space_drive = self
+                .drives
+                .iter()
+                .find(|d| d.letter == "C:")
+                .or_else(|| self.drives.first())
+                .map(|d| d.letter.clone());
+        }
+        if self.space_scan.is_none()
+            && self.job.is_none()
+            && let Some(root) = self.selected_drive_root()
+        {
+            self.start_space_scan(root);
+        }
+    }
+
+    /// 当前选中磁盘的根路径。
+    pub(super) fn selected_drive_root(&self) -> Option<PathBuf> {
+        self.space_drive.as_ref().and_then(|letter| {
+            self.drives
+                .iter()
+                .find(|d| &d.letter == letter)
+                .map(|d| d.root.clone())
+        })
+    }
+
+    /// 切换磁盘并分析其根目录。
+    pub(super) fn select_drive(&mut self, letter: String, root: PathBuf) {
+        self.space_drive = Some(letter);
+        self.space_scan = None;
+        self.start_space_scan(root);
+    }
+
+    /// 分析某个目录的空间占用（命中缓存则直接展示）。
+    pub(super) fn start_space_scan(&mut self, path: PathBuf) {
+        if let Some(hit) = self.space_cache.get(&path).cloned() {
+            self.space_scan = Some(hit);
+            return;
+        }
+        if self.job.is_some() {
+            return;
+        }
+        space::log_scan_start(&path);
+        let label = format!(
+            "正在分析 {} 的空间占用…",
+            util::truncate(&path.display().to_string(), 48)
+        );
+        let p = path.clone();
+        self.spawn_job(JobKind::SpaceScan, label, move |_tx, _ctx, _skip| {
+            let res = space::scan_dir(&p);
+            BgEvent::SpaceScanDone(res)
+        });
+    }
+
+
+    // -----------------------------------------------------------------------
     // 事件处理
     // -----------------------------------------------------------------------
 
@@ -888,6 +979,22 @@ impl App {
                         });
                     }
                 }
+                BgEvent::SpaceScanDone(res) => {
+                    self.job = None;
+                    let denied = res.denied;
+                    let summary = format!(
+                        "空间分析完成：{}，共 {} 个文件，占用 {}。",
+                        res.path.display(),
+                        res.total_files,
+                        util::format_size(res.total_size)
+                    );
+                    self.status = summary;
+                    self.space_cache.insert(res.path.clone(), res.clone());
+                    self.space_scan = Some(res);
+                    if denied > 0 {
+                        log::write(&format!("空间分析: {denied} 个子项无权限读取"));
+                    }
+                }
                 BgEvent::RestoreDone(dir, rep) => {
                     self.job = None;
                     self.refresh_quarantine();
@@ -1006,6 +1113,7 @@ impl App {
         }
         self.current_app = Some(app);
         self.show_disk_clean = false;
+        self.show_space = false;
         self.items.clear();
         self.notes.clear();
         self.scanned = false; self.scan_popup = false;
@@ -1165,6 +1273,11 @@ impl App {
         self.dialog_ack = false;
         self.show_quarantine = false;
         self.show_disk_clean = false;
+        self.show_space = false;
+        self.drives.clear();
+        self.space_drive = None;
+        self.space_scan = None;
+        self.space_cache.clear();
         self.disk_scan = None;
         self.disk_report = None;
         self.group_open = [true; 7];
@@ -1300,6 +1413,13 @@ impl App {
                     }
                     _ => {}
                 }
+            }
+            13..=14 => {
+                self.qa_reset();
+                self.show_space = true;
+                self.drives = qa_space_drives();
+                self.space_drive = Some("C:".to_string());
+                self.space_scan = Some(qa_space_scan());
             }
             _ => {}
         }

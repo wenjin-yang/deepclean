@@ -13,6 +13,7 @@ mod reg;
 mod scan;
 mod sha256;
 mod snapshot;
+mod space;
 mod storeapps;
 mod ui;
 mod uninstall;

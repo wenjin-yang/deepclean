@@ -401,6 +401,96 @@ pub(super) fn qa_disk_report() -> DiskCleanReport {
     }
 }
 
+pub(super) fn qa_space_drives() -> Vec<crate::space::DriveInfo> {
+    vec![
+        crate::space::DriveInfo {
+            letter: "C:".to_string(),
+            root: PathBuf::from(r"C:\"),
+            label: "系统".to_string(),
+            free: 36_507_435_008,
+            total: 255_420_137_472,
+        },
+        crate::space::DriveInfo {
+            letter: "D:".to_string(),
+            root: PathBuf::from(r"D:\"),
+            label: "数据".to_string(),
+            free: 512_000_000_000,
+            total: 1_000_204_886_016,
+        },
+    ]
+}
+
+pub(super) fn qa_space_scan() -> crate::space::DirScan {
+    use crate::space::{DirScan, SpaceEntry};
+    let entries = vec![
+        SpaceEntry {
+            name: "Users".to_string(),
+            path: PathBuf::from(r"C:\Users"),
+            size: 62_400_000_000,
+            file_count: 184_230,
+            is_dir: true,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "Windows".to_string(),
+            path: PathBuf::from(r"C:\Windows"),
+            size: 41_800_000_000,
+            file_count: 121_004,
+            is_dir: true,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "Program Files".to_string(),
+            path: PathBuf::from(r"C:\Program Files"),
+            size: 38_200_000_000,
+            file_count: 42_118,
+            is_dir: true,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "Program Files (x86)".to_string(),
+            path: PathBuf::from(r"C:\Program Files (x86)"),
+            size: 12_600_000_000,
+            file_count: 19_540,
+            is_dir: true,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "ProgramData".to_string(),
+            path: PathBuf::from(r"C:\ProgramData"),
+            size: 9_400_000_000,
+            file_count: 8_930,
+            is_dir: true,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "pagefile.sys".to_string(),
+            path: PathBuf::from(r"C:\pagefile.sys"),
+            size: 8_589_934_592,
+            file_count: 1,
+            is_dir: false,
+            is_aggregate: false,
+        },
+        SpaceEntry {
+            name: "其他 6 项".to_string(),
+            path: PathBuf::from(r"C:\"),
+            size: 4_900_000_000,
+            file_count: 2_304,
+            is_dir: false,
+            is_aggregate: true,
+        },
+    ];
+    let total_size: u64 = entries.iter().map(|e| e.size).sum();
+    let total_files: usize = entries.iter().map(|e| e.file_count).sum();
+    DirScan {
+        path: PathBuf::from(r"C:\"),
+        total_size,
+        total_files,
+        entries,
+        denied: 2,
+    }
+}
+
 pub(super) fn qa_procs(app: &InstalledApp) -> Vec<ProcInfo> {
     let base = app.install_folder_name();
     let stem = if base.is_empty() {
