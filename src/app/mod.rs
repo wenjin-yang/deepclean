@@ -1,4 +1,4 @@
-﻿//! 图形界面（egui / eframe 0.38）。
+//! 图形界面（egui / eframe 0.38）。
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -15,7 +15,6 @@ use egui::{
 
 use crate::clean;
 use crate::diskclean::{self, DiskCleanReport, DiskScan};
-use crate::space;
 use crate::icons;
 use crate::log;
 use crate::model::{
@@ -24,16 +23,16 @@ use crate::model::{
 };
 use crate::scan::{self, ScanResult};
 use crate::snapshot::{self, Snapshot};
+use crate::space;
 use crate::ui::{
     self, ACCENT, ACCENT_LIGHT, BG_MAIN, BG_MAIN_BOTTOM, BG_MAIN_TOP, BG_SIDEBAR,
-    BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_TOP, BG_TOP_HI, BORDER,
-    BORDER_STRONG, ButtonKind, CARD, CARD_ALT, CARD_HOVER, CARD_SELECTED, CYAN, FAINT, GREEN,
-    Icon, INPUT_BG, LogoTextures, MUTED, ORANGE, RED, SHADOW_CARD, SHADOW_FLOAT, SURFACE, TEXT,
-    TEXT_SOFT, VIOLET,
-    action_button, alpha, badge, badge_icon, bold, bold_font, check_box, draw_icon, kind_color,
-    kind_icon, label_text, mix, paint_app_avatar, paint_hgradient, paint_icon_tile,
-    paint_icon_tile_rect, paint_progress_bar, paint_top_highlight, paint_vgradient,
-    risk_color, small_action_button, stat_tile, text_button, toggle_chip,
+    BG_SIDEBAR_BOTTOM, BG_SIDEBAR_TOP, BG_TOP, BG_TOP_HI, BORDER, BORDER_STRONG, ButtonKind, CARD,
+    CARD_ALT, CARD_HOVER, CARD_SELECTED, CYAN, FAINT, GREEN, INPUT_BG, Icon, LogoTextures, MUTED,
+    ORANGE, RED, SHADOW_CARD, SHADOW_FLOAT, SURFACE, TEXT, TEXT_SOFT, VIOLET, action_button, alpha,
+    badge, badge_icon, bold, bold_font, check_box, draw_icon, kind_color, kind_icon, label_text,
+    mix, paint_app_avatar, paint_hgradient, paint_icon_tile, paint_icon_tile_rect,
+    paint_progress_bar, paint_top_highlight, paint_vgradient, risk_color, small_action_button,
+    stat_tile, text_button, toggle_chip,
 };
 use crate::uninstall::{self, ProcInfo};
 use crate::update::{self, Release};
@@ -47,9 +46,10 @@ pub fn run() -> Result<(), String> {
     let mut size = [1024.0_f32, 660.0];
     if let Ok(s) = std::env::var("DEEPCLEAN_QA_SIZE")
         && let Some((w, h)) = s.split_once('x')
-            && let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>()) {
-                size = [w.max(960.0), h.max(620.0)];
-            }
+        && let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>())
+    {
+        size = [w.max(960.0), h.max(620.0)];
+    }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("DeepClean - 深度卸载与残留清理")
@@ -87,7 +87,8 @@ enum BgEvent {
     CleanDone(InstalledApp, Result<CleanReport, String>),
     DiskScanDone(DiskScan),
     DiskCleanDone(DiskCleanReport),
-    SpaceScanDone(space::DirScan),
+    SpaceScanDone(space::ScanOutcome),
+    SpaceUpdate(PathBuf, space::ScanUpdate),
     RestoreDone(PathBuf, RestoreReport),
     PurgeDone(PathBuf, Result<(), String>),
     /// 查询更新结果 + 是否用户手动触发
@@ -255,6 +256,14 @@ struct App {
     space_scan: Option<space::DirScan>,
     /// 已访问目录的扫描缓存。
     space_cache: HashMap<PathBuf, space::DirScan>,
+    /// 正在后台分析的目录（None 表示当前无空间扫描任务）。
+    space_scanning_path: Option<PathBuf>,
+    /// 扫描进行中已完成的子项（用于渐进展示）。
+    space_partial: Vec<space::SpaceEntry>,
+    /// 扫描进度：(已扫描文件数, 字节数, 已处理目录数)。
+    space_progress: (usize, u64, usize),
+    /// 当前展示结果的扫描时间戳。
+    space_stamp: Option<String>,
 
     /// 仅在设置 `DEEPCLEAN_QA_SHOT=<目录>` 时启用：自动切换状态并逐张截图，用于界面回归检查。
     qa: Option<QaRun>,
@@ -288,24 +297,96 @@ struct QaScene {
 }
 
 const QA_SCENES: &[QaScene] = &[
-    QaScene { name: "00_welcome", kind: 0, scroll: 0.0 },
-    QaScene { name: "01_detail", kind: 1, scroll: 0.0 },
-    QaScene { name: "02_scan_top", kind: 2, scroll: 0.0 },
-    QaScene { name: "02b_scan_middle", kind: 2, scroll: 560.0 },
-    QaScene { name: "02c_scan_bottom", kind: 2, scroll: 1450.0 },
-    QaScene { name: "03_dialog_permanent", kind: 3, scroll: 0.0 },
-    QaScene { name: "04_dialog_uninstall_force", kind: 4, scroll: 0.0 },
-    QaScene { name: "05_quarantine", kind: 5, scroll: 0.0 },
-    QaScene { name: "06_clean_report", kind: 6, scroll: 330.0 },
-    QaScene { name: "08_scan_popup", kind: 8, scroll: 0.0 },
-    QaScene { name: "07_dialog_restore", kind: 7, scroll: 0.0 },
-    QaScene { name: "09_update_dialog", kind: 9, scroll: 0.0 },
-    QaScene { name: "10_disk_clean", kind: 10, scroll: 0.0 },
-    QaScene { name: "11_disk_clean_scrolled", kind: 10, scroll: 420.0 },
-    QaScene { name: "12_disk_dialog", kind: 11, scroll: 0.0 },
-    QaScene { name: "13_disk_report", kind: 12, scroll: 300.0 },
-    QaScene { name: "14_space", kind: 13, scroll: 0.0 },
-    QaScene { name: "15_space_scrolled", kind: 13, scroll: 430.0 },
+    QaScene {
+        name: "00_welcome",
+        kind: 0,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "01_detail",
+        kind: 1,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "02_scan_top",
+        kind: 2,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "02b_scan_middle",
+        kind: 2,
+        scroll: 560.0,
+    },
+    QaScene {
+        name: "02c_scan_bottom",
+        kind: 2,
+        scroll: 1450.0,
+    },
+    QaScene {
+        name: "03_dialog_permanent",
+        kind: 3,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "04_dialog_uninstall_force",
+        kind: 4,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "05_quarantine",
+        kind: 5,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "06_clean_report",
+        kind: 6,
+        scroll: 330.0,
+    },
+    QaScene {
+        name: "08_scan_popup",
+        kind: 8,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "07_dialog_restore",
+        kind: 7,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "09_update_dialog",
+        kind: 9,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "10_disk_clean",
+        kind: 10,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "11_disk_clean_scrolled",
+        kind: 10,
+        scroll: 420.0,
+    },
+    QaScene {
+        name: "12_disk_dialog",
+        kind: 11,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "13_disk_report",
+        kind: 12,
+        scroll: 300.0,
+    },
+    QaScene {
+        name: "14_space",
+        kind: 13,
+        scroll: 0.0,
+    },
+    QaScene {
+        name: "15_space_scrolled",
+        kind: 13,
+        scroll: 430.0,
+    },
 ];
 
 mod dialogs;
@@ -382,6 +463,10 @@ impl App {
             space_drive: None,
             space_scan: None,
             space_cache: HashMap::new(),
+            space_scanning_path: None,
+            space_partial: Vec::new(),
+            space_progress: (0, 0, 0),
+            space_stamp: None,
             qa: std::env::var_os("DEEPCLEAN_QA_SHOT").map(|d| QaRun {
                 dir: PathBuf::from(d),
                 stage: 0,
@@ -397,7 +482,6 @@ impl App {
             verify_after_clean: false,
         }
     }
-
 
     // -----------------------------------------------------------------------
     // 后台任务
@@ -432,7 +516,6 @@ impl App {
         });
     }
 
-
     /// 后台查询 GitHub Releases（`manual` 为 true 时向用户反馈结果）。
     fn spawn_update_check(&mut self, manual: bool) {
         if matches!(
@@ -454,7 +537,6 @@ impl App {
         });
     }
 
-
     /// 后台下载新版本可执行文件。
     fn spawn_update_download(&mut self, rel: Release) {
         self.update = UpdateState::Downloading(rel.clone());
@@ -468,38 +550,37 @@ impl App {
         });
     }
 
-
     fn refresh_apps(&mut self) {
         self.all_apps = apps::list();
         if let Some(cur) = &self.current_app
-            && let Some(fresh) = self.all_apps.iter().find(|a| a.id == cur.id) {
-                self.current_app = Some(fresh.clone());
-            }
+            && let Some(fresh) = self.all_apps.iter().find(|a| a.id == cur.id)
+        {
+            self.current_app = Some(fresh.clone());
+        }
     }
-
 
     fn refresh_quarantine(&mut self) {
         self.quarantine = quarantine::list_entries();
     }
 
-
     fn on_refresh_clicked(&mut self) {
         self.refresh_apps();
         self.refresh_quarantine();
         if let Some(sel) = &self.selected_id
-            && !self.all_apps.iter().any(|a| a.id == *sel) {
-                self.selected_id = None;
-            }
+            && !self.all_apps.iter().any(|a| a.id == *sel)
+        {
+            self.selected_id = None;
+        }
         self.notice = Some(Notice::info("已刷新软件列表。"));
     }
-
 
     fn start_scan(&mut self, app: InstalledApp) {
         self.start_scan_with_baseline(app, None);
     }
 
     fn start_scan_with_baseline(&mut self, app: InstalledApp, baseline: Option<Snapshot>) {
-        self.scanned = false; self.scan_popup = false;
+        self.scanned = false;
+        self.scan_popup = false;
         self.items.clear();
         self.notes.clear();
         self.scan_app_id = Some(app.id.clone());
@@ -520,7 +601,6 @@ impl App {
             BgEvent::ScanDone(app_id, res)
         });
     }
-
 
     fn start_uninstall(
         &mut self,
@@ -545,7 +625,8 @@ impl App {
         };
         self.items.clear();
         self.notes.clear();
-        self.scanned = false; self.scan_popup = false;
+        self.scanned = false;
+        self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
         let label = if force {
@@ -555,7 +636,9 @@ impl App {
         };
         let kind = JobKind::Uninstall;
         let app_name = app.name.clone();
-        log::write(&format!("开始卸载: {app_name}（force={force}，silent={silent}）"));
+        log::write(&format!(
+            "开始卸载: {app_name}（force={force}，silent={silent}）"
+        ));
         self.spawn_job(kind, label, move |tx, ctx, skip| {
             let killed = procs.len();
             let send = |m: String| {
@@ -582,7 +665,6 @@ impl App {
             }
         });
     }
-
 
     fn start_clean(&mut self, mode: CleanMode, procs: Vec<ProcInfo>) {
         let Some(app) = self.current_app.clone() else {
@@ -611,7 +693,6 @@ impl App {
         });
     }
 
-
     fn start_restore(&mut self, dir: PathBuf) {
         let label = format!(
             "正在从隔离区还原 {}…",
@@ -631,7 +712,6 @@ impl App {
             BgEvent::RestoreDone(dir, rep)
         });
     }
-
 
     fn start_purge(&mut self, dir: PathBuf) {
         let label = "正在永久删除隔离备份…".to_string();
@@ -662,8 +742,7 @@ impl App {
             self.notice = Some(Notice::error("请先扫描 C 盘垃圾。"));
             return;
         };
-        let checked: Vec<&diskclean::JunkItem> =
-            scan.items.iter().filter(|i| i.checked).collect();
+        let checked: Vec<&diskclean::JunkItem> = scan.items.iter().filter(|i| i.checked).collect();
         if checked.is_empty() {
             self.notice = Some(Notice::error("请先勾选要清理的项目。"));
             return;
@@ -683,12 +762,8 @@ impl App {
         let Some(scan) = &self.disk_scan else {
             return;
         };
-        let items: Vec<diskclean::JunkItem> = scan
-            .items
-            .iter()
-            .filter(|i| i.checked)
-            .cloned()
-            .collect();
+        let items: Vec<diskclean::JunkItem> =
+            scan.items.iter().filter(|i| i.checked).cloned().collect();
         if items.is_empty() {
             return;
         }
@@ -698,7 +773,6 @@ impl App {
             BgEvent::DiskCleanDone(report)
         });
     }
-
 
     // -----------------------------------------------------------------------
     // 磁盘空间分析
@@ -722,8 +796,17 @@ impl App {
                 .or_else(|| self.drives.first())
                 .map(|d| d.letter.clone());
         }
+        let mut restored = false;
         if self.space_scan.is_none()
-            && self.job.is_none()
+            && let Some(letter) = self.space_drive.clone()
+            && let Some(cached) = space::load_cached(&letter)
+        {
+            self.space_stamp = Some(cached.saved_at);
+            self.space_scan = Some(cached.scan);
+            restored = true;
+        }
+        if self.job.is_none()
+            && (self.space_scan.is_none() || restored)
             && let Some(root) = self.selected_drive_root()
         {
             self.start_space_scan(root);
@@ -742,32 +825,49 @@ impl App {
 
     /// 切换磁盘并分析其根目录。
     pub(super) fn select_drive(&mut self, letter: String, root: PathBuf) {
-        self.space_drive = Some(letter);
+        self.space_drive = Some(letter.clone());
+        self.space_stamp = None;
         self.space_scan = None;
+        if let Some(cached) = space::load_cached(&letter) {
+            self.space_stamp = Some(cached.saved_at);
+            self.space_scan = Some(cached.scan);
+        }
         self.start_space_scan(root);
     }
 
-    /// 分析某个目录的空间占用（命中缓存则直接展示）。
+    /// 分析某个目录的空间占用（命中缓存则直接展示；否则后台扫描并实时上报进度）。
     pub(super) fn start_space_scan(&mut self, path: PathBuf) {
         if let Some(hit) = self.space_cache.get(&path).cloned() {
             self.space_scan = Some(hit);
+            self.space_stamp = Some(util::now_string());
+            self.space_scanning_path = None;
             return;
         }
         if self.job.is_some() {
             return;
         }
         space::log_scan_start(&path);
+        self.space_scanning_path = Some(path.clone());
+        self.space_partial.clear();
+        self.space_progress = (0, 0, 0);
         let label = format!(
             "正在分析 {} 的空间占用…",
             util::truncate(&path.display().to_string(), 48)
         );
         let p = path.clone();
-        self.spawn_job(JobKind::SpaceScan, label, move |_tx, _ctx, _skip| {
-            let res = space::scan_dir(&p);
-            BgEvent::SpaceScanDone(res)
+        self.spawn_job(JobKind::SpaceScan, label, move |tx, ctx, _skip| {
+            let tx = std::sync::Mutex::new(tx);
+            let notify = |u: space::ScanUpdate| {
+                if let Ok(t) = tx.lock() {
+                    let _ = t.send(BgEvent::SpaceUpdate(p.clone(), u));
+                }
+                ctx.request_repaint();
+            };
+            let cancel = std::sync::atomic::AtomicBool::new(false);
+            let out = space::scan_dir_deep_with(&p, &cancel, &notify);
+            BgEvent::SpaceScanDone(out)
         });
     }
-
 
     // -----------------------------------------------------------------------
     // 事件处理
@@ -884,7 +984,8 @@ impl App {
                                 }
                             } else {
                                 self.scan_app_id = None;
-                                self.scanned = false; self.scan_popup = false;
+                                self.scanned = false;
+                                self.scan_popup = false;
                                 self.items.clear();
                                 self.notes.clear();
                             }
@@ -944,8 +1045,7 @@ impl App {
                     self.job = None;
                     let total = res.items.len();
                     let checked = res.items.iter().filter(|i| i.checked).count();
-                    let bytes: u64 =
-                        res.items.iter().filter(|i| i.checked).map(|i| i.size).sum();
+                    let bytes: u64 = res.items.iter().filter(|i| i.checked).map(|i| i.size).sum();
                     let sum = format!(
                         "C 盘清理扫描完成：发现 {total} 项垃圾，默认勾选 {checked} 项（约 {}）。",
                         util::format_size(bytes)
@@ -979,20 +1079,58 @@ impl App {
                         });
                     }
                 }
-                BgEvent::SpaceScanDone(res) => {
+                BgEvent::SpaceUpdate(path, upd) => {
+                    if self.space_scanning_path.as_deref() != Some(path.as_path()) {
+                        continue;
+                    }
+                    match upd {
+                        space::ScanUpdate::TopDone(entry) => {
+                            if let Some(pos) =
+                                self.space_partial.iter().position(|x| x.path == entry.path)
+                            {
+                                self.space_partial[pos] = entry;
+                            } else {
+                                self.space_partial.push(entry);
+                            }
+                        }
+                        space::ScanUpdate::Progress { files, bytes, dirs } => {
+                            self.space_progress = (files, bytes, dirs);
+                        }
+                    }
+                }
+                BgEvent::SpaceScanDone(outcome) => {
                     self.job = None;
-                    let denied = res.denied;
-                    let summary = format!(
-                        "空间分析完成：{}，共 {} 个文件，占用 {}。",
-                        res.path.display(),
-                        res.total_files,
-                        util::format_size(res.total_size)
-                    );
-                    self.status = summary;
+                    // 子目录预览先写入缓存，点击进入时直接命中山缓存。
+                    for pv in outcome.preview {
+                        self.space_cache.insert(pv.path.clone(), pv);
+                    }
+                    let res = outcome.scan;
+                    // 盘符根目录的扫描结果持久化，下次打开页面时可先展示缓存。
+                    if let Some(letter) = space::drive_letter_of(&res.path) {
+                        let root = PathBuf::from(format!("{letter}:\\"));
+                        if res.path == root {
+                            space::save_cached(&letter, &res);
+                        }
+                    }
                     self.space_cache.insert(res.path.clone(), res.clone());
-                    self.space_scan = Some(res);
-                    if denied > 0 {
-                        log::write(&format!("空间分析: {denied} 个子项无权限读取"));
+                    let current = self.space_scanning_path.as_deref() == Some(res.path.as_path());
+                    if current {
+                        self.space_scanning_path = None;
+                        self.space_partial.clear();
+                        self.space_progress = (0, 0, 0);
+                        self.space_stamp = Some(util::now_string());
+                        let denied = res.denied;
+                        let summary = format!(
+                            "空间分析完成：{}，共 {} 个文件，占用 {}。",
+                            res.path.display(),
+                            res.total_files,
+                            util::format_size(res.total_size)
+                        );
+                        self.status = summary;
+                        self.space_scan = Some(res);
+                        if denied > 0 {
+                            log::write(&format!("空间分析: {denied} 个子项无权限读取"));
+                        }
                     }
                 }
                 BgEvent::RestoreDone(dir, rep) => {
@@ -1095,7 +1233,6 @@ impl App {
         }
     }
 
-
     // -----------------------------------------------------------------------
     // 用户操作
     // -----------------------------------------------------------------------
@@ -1116,11 +1253,11 @@ impl App {
         self.show_space = false;
         self.items.clear();
         self.notes.clear();
-        self.scanned = false; self.scan_popup = false;
+        self.scanned = false;
+        self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
     }
-
 
     fn request_uninstall(&mut self, force: bool) {
         log::write(&format!(
@@ -1169,7 +1306,6 @@ impl App {
         self.dialog = Some(Dialog::Uninstall { app, force, procs });
     }
 
-
     fn request_clean(&mut self, mode: CleanMode) {
         if self.job.is_some() {
             return;
@@ -1187,7 +1323,6 @@ impl App {
         self.dialog_ack = mode == CleanMode::Quarantine;
         self.dialog = Some(Dialog::Clean { mode, procs });
     }
-
 
     // -----------------------------------------------------------------------
     // 界面回归截图（仅 DEEPCLEAN_QA_SHOT 环境变量启用）
@@ -1232,9 +1367,9 @@ impl App {
         self.qa = Some(qa);
     }
 
-
     fn qa_pick_app(&self) -> Option<InstalledApp> {
-        let want = std::env::var("DEEPCLEAN_QA_APP").unwrap_or_else(|_| "Google Chrome".to_string());
+        let want =
+            std::env::var("DEEPCLEAN_QA_APP").unwrap_or_else(|_| "Google Chrome".to_string());
         let lw = want.to_lowercase();
         self.all_apps
             .iter()
@@ -1256,7 +1391,6 @@ impl App {
             .cloned()
     }
 
-
     fn qa_reset(&mut self) {
         self.search.clear();
         self.show_system = false;
@@ -1265,7 +1399,8 @@ impl App {
         self.current_app = None;
         self.items.clear();
         self.notes.clear();
-        self.scanned = false; self.scan_popup = false;
+        self.scanned = false;
+        self.scan_popup = false;
         self.scan_app_id = None;
         self.last_report = None;
         self.notice = None;
@@ -1278,6 +1413,10 @@ impl App {
         self.space_drive = None;
         self.space_scan = None;
         self.space_cache.clear();
+        self.space_scanning_path = None;
+        self.space_partial.clear();
+        self.space_progress = (0, 0, 0);
+        self.space_stamp = None;
         self.disk_scan = None;
         self.disk_report = None;
         self.group_open = [true; 7];
@@ -1286,7 +1425,6 @@ impl App {
         self.update_dialog = false;
         self.status = "在左侧选择软件开始卸载或扫描残留。".to_string();
     }
-
 
     fn qa_prepare(&mut self, stage: usize) {
         match stage {
@@ -1420,6 +1558,7 @@ impl App {
                 self.drives = qa_space_drives();
                 self.space_drive = Some("C:".to_string());
                 self.space_scan = Some(qa_space_scan());
+                self.space_stamp = Some("2026-12-19 10:24:08".to_string());
             }
             _ => {}
         }
@@ -1499,11 +1638,7 @@ impl eframe::App for App {
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 2.0;
                             ui.label(bold("隔离区管理", 17.0, TEXT));
-                            ui.label(label_text(
-                                "隔离备份 · 还原 · 永久删除",
-                                11.0,
-                                MUTED,
-                            ));
+                            ui.label(label_text("隔离备份 · 还原 · 永久删除", 11.0, MUTED));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if ui::icon_button(ui, Icon::Close, 30.0, MUTED, TEXT)
@@ -1523,12 +1658,7 @@ impl eframe::App for App {
                     ui.add_space(12.0);
                     let (line, _) =
                         ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-                    paint_hgradient(
-                        ui.painter(),
-                        line,
-                        alpha(CYAN, 110),
-                        alpha(BORDER, 30),
-                    );
+                    paint_hgradient(ui.painter(), line, alpha(CYAN, 110), alpha(BORDER, 30));
                     ui.add_space(12.0);
                     self.quarantine_window_ui(ui);
                 });

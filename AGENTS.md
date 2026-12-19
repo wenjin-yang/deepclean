@@ -40,7 +40,7 @@ src/reg.rs            注册表读写封装
 src/scan/             残留扫描（文件、快捷方式、注册表、服务、计划任务……只读）
 src/clean.rs          清理执行（隔离备份 / 永久删除 / 重启后删除）
 src/diskclean.rs      C 盘清理：临时文件 / 浏览器缓存 / Windows 更新残留的只读扫描与永久删除
-src/space.rs          磁盘空间分析：枚举所有固定磁盘，按目录统计子项占用（只读）
+src/space.rs          磁盘空间分析：枚举固定磁盘、多线程统计目录占用与树图数据（只读；盘符根扫描缓存于 %LOCALAPPDATA%\DeepClean\cache\space）
 src/quarantine.rs     隔离区备份与还原、manifest.json
 src/uninstall.rs      卸载命令构建（UninstallString / QuietUninstallString / msiexec）
 src/util.rs           路径、大小、日期格式化等通用工具

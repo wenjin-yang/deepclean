@@ -42,35 +42,32 @@ pub(super) fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
             f
         }
     };
-    let mk = |kind: LeftoverKind,
-              display: &str,
-              note: &str,
-              size: u64,
-              risk: Risk,
-              checked: bool| {
-        let bases: Vec<MatchBasis> = if note.contains("安装目录") || note.contains("指向") {
-            vec![MatchBasis::InstallPath]
-        } else if risk == Risk::High {
-            vec![MatchBasis::ExeName]
-        } else if risk == Risk::Medium {
-            vec![MatchBasis::FuzzyName, MatchBasis::Publisher]
-        } else if kind == LeftoverKind::RegistryKey {
-            vec![MatchBasis::ExactName, MatchBasis::RegistryKey]
-        } else {
-            vec![MatchBasis::ExactName]
+    let mk =
+        |kind: LeftoverKind, display: &str, note: &str, size: u64, risk: Risk, checked: bool| {
+            let bases: Vec<MatchBasis> = if note.contains("安装目录") || note.contains("指向")
+            {
+                vec![MatchBasis::InstallPath]
+            } else if risk == Risk::High {
+                vec![MatchBasis::ExeName]
+            } else if risk == Risk::Medium {
+                vec![MatchBasis::FuzzyName, MatchBasis::Publisher]
+            } else if kind == LeftoverKind::RegistryKey {
+                vec![MatchBasis::ExactName, MatchBasis::RegistryKey]
+            } else {
+                vec![MatchBasis::ExactName]
+            };
+            Leftover {
+                kind,
+                target: CleanTarget::Path(PathBuf::from(display)),
+                display: display.to_string(),
+                note: note.to_string(),
+                confidence: confidence_of(risk, &bases),
+                bases,
+                size,
+                risk,
+                checked,
+            }
         };
-        Leftover {
-            kind,
-            target: CleanTarget::Path(PathBuf::from(display)),
-            display: display.to_string(),
-            note: note.to_string(),
-            confidence: confidence_of(risk, &bases),
-            bases,
-            size,
-            risk,
-            checked,
-        }
-    };
     vec![
         mk(
             LeftoverKind::Directory,
@@ -98,7 +95,9 @@ pub(super) fn qa_items(app: &InstalledApp) -> Vec<Leftover> {
         ),
         mk(
             LeftoverKind::Shortcut,
-            &format!(r"C:\Users\Demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\{folder}.lnk"),
+            &format!(
+                r"C:\Users\Demo\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\{folder}.lnk"
+            ),
             "开始菜单中指向已不存在目标的快捷方式",
             2_048,
             Risk::Low,
@@ -186,7 +185,8 @@ pub(super) fn qa_release() -> Release {
 pub(super) fn qa_notes() -> Vec<String> {
     vec![
         "其他用户目录需管理员权限才能读取；受系统保护的位置不会被列为可清理项。".to_string(),
-        "注册表扫描仅覆盖常见的卸载、启动、App Paths 等位置，其他位置可能仍有零星记录。".to_string(),
+        "注册表扫描仅覆盖常见的卸载、启动、App Paths 等位置，其他位置可能仍有零星记录。"
+            .to_string(),
     ]
 }
 
@@ -221,9 +221,7 @@ pub(super) fn qa_disk_scan() -> DiskScan {
             category,
             source: source.to_string(),
             display: display.to_string(),
-            targets: if category == JunkCategory::WindowsUpdate
-                && source.contains("Windows.old")
-            {
+            targets: if category == JunkCategory::WindowsUpdate && source.contains("Windows.old") {
                 JunkTargets::Dir(PathBuf::from(display))
             } else {
                 JunkTargets::Contents(vec![PathBuf::from(display)])

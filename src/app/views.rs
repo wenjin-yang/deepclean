@@ -2240,6 +2240,11 @@ impl App {
         let mut do_refresh = false;
         let mut pick_drive: Option<(String, PathBuf)> = None;
         let mut nav_to: Option<PathBuf> = None;
+        let busy_space = self
+            .job
+            .as_ref()
+            .map(|j| matches!(j.kind, JobKind::SpaceScan))
+            .unwrap_or(false);
 
         // ----- 标题行 -----
         egui::Frame::NONE
@@ -2320,14 +2325,18 @@ impl App {
                     vec2(tile_w, tile_h),
                 );
                 let selected = self.space_drive.as_deref() == Some(d.letter.as_str());
-                let resp = ui.interact(
-                    rect,
-                    ui.scope_id().with(("drive_card", i)),
-                    Sense::click(),
-                );
+                let resp = ui.interact(rect, ui.scope_id().with(("drive_card", i)), Sense::click());
                 let hovered = resp.hovered();
                 let p = ui.painter();
-                p.rect_filled(rect, 6.0, if selected || hovered { CARD_HOVER } else { CARD });
+                p.rect_filled(
+                    rect,
+                    6.0,
+                    if selected || hovered {
+                        CARD_HOVER
+                    } else {
+                        CARD
+                    },
+                );
                 p.rect_stroke(
                     rect,
                     6.0,
@@ -2414,7 +2423,7 @@ impl App {
                     util::format_size(d.free),
                     ratio * 100.0
                 );
-                if resp.on_hover_text(tip).clicked() {
+                if resp.on_hover_text(tip).clicked() && !busy_space {
                     pick_drive = Some((d.letter.clone(), d.root.clone()));
                 }
             }
@@ -2467,12 +2476,21 @@ impl App {
         }
 
         // ----- 扫描状态 / 当前目录结果 -----
-        let busy_space = self
-            .job
-            .as_ref()
-            .map(|j| matches!(j.kind, JobKind::SpaceScan))
-            .unwrap_or(false);
         if busy_space {
+            let (pf, pb, pd) = self.space_progress;
+            let scanning = self
+                .space_scanning_path
+                .clone()
+                .unwrap_or_default();
+            let showing_cached = self.space_scan.is_some();
+            let cached_note = if showing_cached {
+                match &self.space_stamp {
+                    Some(st) => format!("（下方先展示 {st} 的缓存结果）"),
+                    None => "（下方先展示缓存结果）".to_string(),
+                }
+            } else {
+                "（完成的目录会逐步出现）".to_string()
+            };
             egui::Frame::NONE
                 .fill(CARD)
                 .stroke(Stroke::new(1.0, BORDER))
@@ -2483,16 +2501,54 @@ impl App {
                     ui.horizontal(|ui| {
                         ui.add(egui::Spinner::new().size(15.0).color(ACCENT));
                         ui.add_space(4.0);
-                        ui.label(label_text(
-                            "正在统计目录大小（只读），大目录可能需要几秒…",
-                            12.2,
-                            TEXT_SOFT,
-                        ));
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 2.0;
+                            ui.label(label_text(
+                                format!(
+                                    "正在{} {} …",
+                                    if showing_cached { "后台刷新" } else { "统计" },
+                                    util::truncate(&scanning.display().to_string(), 46)
+                                ),
+                                12.2,
+                                TEXT_SOFT,
+                            ));
+                            let detail = if pf > 0 {
+                                format!(
+                                    "已扫描 {} 个文件 · {} · {} 个目录{}",
+                                    pf,
+                                    util::format_size(pb),
+                                    pd,
+                                    if showing_cached {
+                                        cached_note.as_str()
+                                    } else {
+                                        "（完成的目录会逐步出现）"
+                                    }
+                                )
+                            } else {
+                                "准备中…".to_string()
+                            };
+                            ui.label(label_text(detail, 11.2, MUTED));
+                        });
                     });
                 });
             ui.add_space(10.0);
         }
-        if let Some(scan) = self.space_scan.clone() {
+        // 扫描进行中且尚未有完整结果时，用已完成的子项拼出占位结果渐进展示。
+        let mut display_scan = self.space_scan.clone();
+        if busy_space && self.space_scan.is_none() && !self.space_partial.is_empty() {
+            let mut entries = self.space_partial.clone();
+            entries.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+            let total_size = entries.iter().map(|e| e.size).sum();
+            let total_files = entries.iter().map(|e| e.file_count).sum();
+            display_scan = Some(space::DirScan {
+                path: self.space_scanning_path.clone().unwrap_or_default(),
+                total_size,
+                total_files,
+                entries,
+                denied: 0,
+            });
+        }
+        if let Some(scan) = display_scan {
             // 概览行
             egui::Frame::NONE
                 .fill(CARD)
@@ -2613,19 +2669,22 @@ impl App {
                 .inner_margin(Margin::symmetric(14, 12))
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.label(label_text(
-                        "选择上方磁盘查看目录占用分布。",
-                        12.0,
-                        MUTED,
-                    ));
+                    ui.label(label_text("选择上方磁盘查看目录占用分布。", 12.0, MUTED));
                 });
         }
 
+        if busy_space {
+            // 扫描/后台刷新期间忽略切换磁盘与进入子目录，避免当前任务被丢弃；关闭始终可用。
+            pick_drive = None;
+            nav_to = None;
+            do_refresh = false;
+        }
         if do_close {
             self.show_space = false;
         }
         if do_refresh {
             self.space_cache.clear();
+            self.space_stamp = None;
             self.refresh_drives();
             if let Some(root) = self.selected_drive_root() {
                 self.space_scan = None;
@@ -2908,10 +2967,7 @@ fn space_entry_row(ui: &mut egui::Ui, idx: usize, e: &space::SpaceEntry, total: 
         p.rect_filled(rect, 4.0, CARD_HOVER);
     }
     let color = space_entry_color(idx, e);
-    let dot = Rect::from_center_size(
-        pos2(rect.left() + 10.0, rect.center().y),
-        vec2(8.0, 8.0),
-    );
+    let dot = Rect::from_center_size(pos2(rect.left() + 10.0, rect.center().y), vec2(8.0, 8.0));
     p.rect_filled(dot, 2.0, color);
     let name_w = (rect.width() - 22.0 - 190.0).max(60.0);
     let budget = ((name_w / 11.5).max(4.0)) as usize;
@@ -3000,11 +3056,7 @@ fn space_treemap_ui(ui: &mut egui::Ui, scan: &space::DirScan) -> Option<usize> {
         } else {
             Sense::hover()
         };
-        let resp = ui.interact(
-            rect,
-            ui.scope_id().with(("space_tile", idx)),
-            sense,
-        );
+        let resp = ui.interact(rect, ui.scope_id().with(("space_tile", idx)), sense);
         let hovered = resp.hovered();
         let color = space_entry_color(idx, e);
         let fill = if e.is_aggregate {
