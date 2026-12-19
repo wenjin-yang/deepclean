@@ -41,18 +41,18 @@ use crate::{apps, quarantine, util, winutil};
 // ---------------------------------------------------------------------------
 
 pub fn run() -> Result<(), String> {
-    let mut size = [1140.0_f32, 740.0];
+    let mut size = [1024.0_f32, 660.0];
     if let Ok(s) = std::env::var("DEEPCLEAN_QA_SIZE")
         && let Some((w, h)) = s.split_once('x')
             && let (Ok(w), Ok(h)) = (w.trim().parse::<f32>(), h.trim().parse::<f32>()) {
-                size = [w.max(1040.0), h.max(680.0)];
+                size = [w.max(960.0), h.max(620.0)];
             }
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("DeepClean - 深度卸载与残留清理")
             .with_app_id("deepclean")
             .with_inner_size(size)
-            .with_min_inner_size([1040.0, 680.0])
+            .with_min_inner_size([960.0, 620.0])
             .with_transparent(true)
             .with_icon(Arc::new(ui::app_icon())),
         ..Default::default()
