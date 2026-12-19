@@ -153,7 +153,7 @@ pub(super) fn step_card(
     let p = ui.painter();
     p.rect_filled(rect, 6.0, CARD);
     p.rect_stroke(rect, 6.0, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-    let pad = 12.0;
+    let pad = 10.0;
     let tile = 32.0;
     let tile_rect = Rect::from_min_size(
         pos2(rect.left() + pad, rect.top() + pad),
@@ -462,6 +462,109 @@ fn confidence_color(c: u8) -> Color32 {
         ORANGE
     } else {
         MUTED
+    }
+}
+
+/// C 盘清理列表中的单条垃圾项。
+pub(super) fn junk_row(ui: &mut egui::Ui, it: &mut crate::diskclean::JunkItem) {
+    let full_w = ui.available_width();
+    let risk = risk_color(it.risk);
+    let checked = it.checked;
+    let size_w = 78.0;
+    let row = egui::Frame::NONE
+        .fill(if checked { CARD_SELECTED } else { CARD_ALT })
+        .stroke(Stroke::new(
+            1.0,
+            if checked {
+                mix(alpha(ACCENT, 84), risk, 0.25)
+            } else {
+                BORDER
+            },
+        ))
+        .corner_radius(4.0)
+        .inner_margin(Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width((full_w - 20.0).max(40.0));
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing = vec2(8.0, 0.0);
+                check_box(ui, &mut it.checked, "");
+                let mid_w = (ui.available_width() - size_w - 8.0).max(60.0);
+                ui.allocate_ui_with_layout(
+                    vec2(mid_w, 0.0),
+                    Layout::top_down(Align::LEFT),
+                    |ui| {
+                        ui.spacing_mut().item_spacing.y = 4.0;
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = vec2(6.0, 4.0);
+                            ui.label(bold(it.source.clone(), 13.0, if checked { TEXT } else { MUTED }));
+                            if it.risk != Risk::Low {
+                                badge(ui, it.risk.label(), risk).on_hover_text(
+                                    "中风险：清理后可能无法回退（如 Windows.old），请确认后再勾选。",
+                                );
+                            }
+                            if it.requires_admin {
+                                badge_icon(ui, "需管理员", ORANGE, Icon::Shield)
+                                    .on_hover_text("需要以管理员身份运行 DeepClean 才能清理该项");
+                            }
+                        });
+                        ui.add(
+                            egui::Label::new(
+                                RichText::new(&it.display)
+                                    .font(FontId::monospace(11.8))
+                                    .color(if checked { TEXT_SOFT } else { MUTED }),
+                            )
+                            .wrap()
+                            .selectable(false),
+                        );
+                        if !it.note.is_empty() {
+                            ui.add(
+                                egui::Label::new(label_text(&it.note, 11.2, MUTED))
+                                    .wrap()
+                                    .selectable(false),
+                            );
+                        }
+                        ui.add(
+                            egui::Label::new(label_text(
+                                format!("{} 个文件", it.file_count),
+                                10.8,
+                                FAINT,
+                            ))
+                            .selectable(false),
+                        );
+                    },
+                );
+                ui.allocate_ui_with_layout(
+                    vec2(size_w, 20.0),
+                    Layout::right_to_left(Align::Center),
+                    |ui| {
+                        if it.size > 0 {
+                            ui.label(label_text(util::format_size(it.size), 12.0, MUTED));
+                        }
+                    },
+                );
+            });
+        });
+    let row_rect = row.response.rect;
+    let hover_t = ui.ctx().animate_bool_with_time(
+        row.response.id.with("junk_hover"),
+        row.response.hovered(),
+        0.12,
+    );
+    let p = ui.painter();
+    if hover_t > 0.01 {
+        p.rect_stroke(
+            row_rect,
+            10.0,
+            Stroke::new(1.0, alpha(BORDER_STRONG, (150.0 * hover_t) as u8)),
+            StrokeKind::Inside,
+        );
+    }
+    if checked {
+        let bar = Rect::from_min_max(
+            pos2(row_rect.left() + 4.5, row_rect.top() + 10.0),
+            pos2(row_rect.left() + 7.0, row_rect.bottom() - 10.0),
+        );
+        p.rect_filled(bar, 1.25, mix(risk, Color32::WHITE, 0.15));
     }
 }
 

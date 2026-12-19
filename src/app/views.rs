@@ -12,6 +12,7 @@ impl App {
     pub(super) fn top_bar(&mut self, ui: &mut egui::Ui) {
         let mut refresh_clicked = false;
         let mut open_quarantine = false;
+        let mut open_disk_clean = false;
         let mut open_log = false;
         let mut update_clicked = false;
         egui::Panel::top("top_bar")
@@ -112,6 +113,19 @@ impl App {
                                     .clicked()
                                 {
                                     open_quarantine = true;
+                                }
+                                ui.add_space(2.0);
+                                if small_action_button(
+                                    ui,
+                                    Some(Icon::Sparkles),
+                                    "磁盘清理",
+                                    ButtonKind::AccentTinted,
+                                    true,
+                                )
+                                .on_hover_text("扫描并清理 C 盘临时文件、浏览器缓存与 Windows 更新残留")
+                                    .clicked()
+                                {
+                                    open_disk_clean = true;
                                 }
                                 ui.add_space(2.0);
                                 match &self.update {
@@ -242,6 +256,12 @@ impl App {
         if open_quarantine {
             self.show_quarantine = true;
             self.refresh_quarantine();
+        }
+        if open_disk_clean {
+            self.show_disk_clean = true;
+            if self.disk_scan.is_none() && self.job.is_none() {
+                self.start_disk_scan();
+            }
         }
         if open_log {
             let dir = log::log_path()
@@ -593,9 +613,33 @@ impl App {
                 }
 
                 let Some(app) = self.current_app.clone() else {
-                    self.welcome_ui(&mut cui);
+                    if self.show_disk_clean {
+                        let mut scroll = egui::ScrollArea::vertical()
+                            .auto_shrink([false, false])
+                            .id_salt("disk_scroll");
+                        if self.qa.is_some() {
+                            scroll = scroll.vertical_scroll_offset(self.qa_scroll);
+                        }
+                        scroll.show(&mut cui, |ui| {
+                            self.disk_clean_ui(ui);
+                        });
+                    } else {
+                        self.welcome_ui(&mut cui);
+                    }
                     return;
                 };
+                if self.show_disk_clean {
+                    let mut scroll = egui::ScrollArea::vertical()
+                        .auto_shrink([false, false])
+                        .id_salt("disk_scroll");
+                    if self.qa.is_some() {
+                        scroll = scroll.vertical_scroll_offset(self.qa_scroll);
+                    }
+                    scroll.show(&mut cui, |ui| {
+                        self.disk_clean_ui(ui);
+                    });
+                    return;
+                }
                 let mut scroll = egui::ScrollArea::vertical()
                     .auto_shrink([false, false])
                     .id_salt("detail_scroll");
@@ -710,13 +754,13 @@ impl App {
                 ui.add_space(6.0);
 
                 // 品牌 Hero（紧凑排版，确保整页在一屏内展示完）
-                let (logo_rect, _) = ui.allocate_exact_size(vec2(avail, 72.0), Sense::hover());
+                let (logo_rect, _) = ui.allocate_exact_size(vec2(avail, 62.0), Sense::hover());
                 let center = logo_rect.center();
                 {
                     let p = ui.painter();
                     p.image(
                         self.logos.large.id(),
-                        Rect::from_center_size(center, vec2(56.0, 56.0)),
+                        Rect::from_center_size(center, vec2(50.0, 50.0)),
                         Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)),
                         Color32::WHITE,
                     );
@@ -724,17 +768,17 @@ impl App {
 
                 // 双色标题 Deep + Clean
                 let (title_rect, _) =
-                    ui.allocate_exact_size(vec2(avail, 36.0), Sense::hover());
+                    ui.allocate_exact_size(vec2(avail, 32.0), Sense::hover());
                 {
                     let p = ui.painter();
                     let g1 = p.layout_no_wrap(
                         "Deep".to_owned(),
-                        bold_font(27.0),
+                        bold_font(25.0),
                         Color32::PLACEHOLDER,
                     );
                     let g2 = p.layout_no_wrap(
                         "Clean".to_owned(),
-                        bold_font(27.0),
+                        bold_font(25.0),
                         Color32::PLACEHOLDER,
                     );
                     let total_w = g1.size().x + g2.size().x;
@@ -745,7 +789,7 @@ impl App {
                 }
                 // 副标题
                 let (tag_rect, _) =
-                    ui.allocate_exact_size(vec2(avail, 20.0), Sense::hover());
+                    ui.allocate_exact_size(vec2(avail, 18.0), Sense::hover());
                 {
                     let p = ui.painter();
                     let tag = p.layout_no_wrap(
@@ -762,7 +806,7 @@ impl App {
                         MUTED,
                     );
                 }
-                ui.add_space(4.0);
+                ui.add_space(2.0);
                 ui.vertical_centered(|ui| {
                     let badges: [(&str, Color32, Icon); 3] = [
                         ("官方卸载", ACCENT, Icon::Bolt),
@@ -794,7 +838,7 @@ impl App {
                         },
                     );
                 });
-                ui.add_space(14.0);
+                ui.add_space(10.0);
 
                 // 2×2 步骤卡片
                 let steps: [(&str, &str, Icon, Color32); 4] = [
@@ -824,11 +868,11 @@ impl App {
                     ),
                 ];
                 // 2×2 步骤卡片 + 安全机制横条：统一网格宽度，随窗口缩放始终左右对齐
-                let gap = 12.0;
+                let gap = 10.0;
                 let grid_w = ui.available_width().min(840.0);
                 let grid_x = ui.cursor().min.x + ((ui.available_width() - grid_w) * 0.5).max(0.0);
                 let card_w = ((grid_w - gap) * 0.5).max(60.0);
-                let pad = 12.0;
+                let pad = 10.0;
                 let desc_w = (card_w - pad * 2.0).max(60.0);
                 let desc_h = steps
                     .iter()
@@ -857,12 +901,12 @@ impl App {
                     let rect = Rect::from_min_size(pos2(x, y), vec2(card_w, card_h));
                     step_card(ui, rect, &format!("0{}", i + 1), title, desc, *icon, *color);
                 }
-                ui.add_space(12.0);
+                ui.add_space(8.0);
 
                 // 安全机制横条（与上方网格同宽对齐，详情在悬停提示中）
                 {
                     let pad_x = 14.0;
-                    let pad_y = 10.0;
+                    let pad_y = 8.0;
                     let text_w = (grid_w - pad_x * 2.0 - 32.0 - 12.0).max(60.0);
                     let title_g = ui.painter().layout_no_wrap(
                         "安全机制".to_owned(),
@@ -912,7 +956,74 @@ impl App {
                         "系统关键路径（Windows、System32、Program Files 根目录、Desktop 等）与关键注册表容器（SOFTWARE、Classes、Run 键本身等）始终受保护，不会被删除。\n隔离区位于 %LOCALAPPDATA%\\DeepClean\\Quarantine，每个备份附带 manifest.json 清单，可逐项还原；被占用的文件会安排在下次重启后删除，并在清理报告中标注。",
                     );
                 }
-                ui.add_space(8.0);
+                ui.add_space(4.0);
+
+                // 磁盘清理快捷入口：与上方网格同宽对齐，点击整卡进入 C 盘清理页面。
+                {
+                    let card_h = 46.0;
+                    let (area, _) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), card_h),
+                        Sense::hover(),
+                    );
+                    let rect = Rect::from_min_size(
+                        pos2(grid_x, area.top()),
+                        vec2(grid_w, card_h),
+                    );
+                    let resp = ui.interact(
+                        rect,
+                        ui.scope_id().with("welcome_disk_clean_entry"),
+                        Sense::click(),
+                    );
+                    let p = ui.painter();
+                    let hovered = resp.hovered();
+                    p.rect_filled(rect, 6.0, if hovered { CARD_HOVER } else { CARD });
+                    p.rect_stroke(
+                        rect,
+                        6.0,
+                        Stroke::new(1.0, if hovered { alpha(ACCENT, 120) } else { BORDER }),
+                        StrokeKind::Inside,
+                    );
+                    let tile_rect = Rect::from_min_size(
+                        pos2(rect.left() + 14.0, rect.center().y - 14.0),
+                        vec2(28.0, 28.0),
+                    );
+                    paint_icon_tile_rect(p, tile_rect, Icon::Sparkles, CYAN);
+                    let tx = tile_rect.right() + 12.0;
+                    p.galley(
+                        pos2(tx, rect.center().y - 16.0),
+                        p.layout_no_wrap("C 盘清理".to_owned(), bold_font(12.8), TEXT),
+                        TEXT,
+                    );
+                    p.galley(
+                        pos2(tx, rect.center().y + 1.0),
+                        p.layout_no_wrap(
+                            "扫描临时文件、浏览器缓存与 Windows 更新残留，释放 C 盘空间".to_owned(),
+                            FontId::proportional(11.2),
+                            Color32::PLACEHOLDER,
+                        ),
+                        MUTED,
+                    );
+                    let act_g = p.layout_no_wrap(
+                        "打开 →".to_owned(),
+                        bold_font(12.2),
+                        if hovered { ACCENT_LIGHT } else { ACCENT },
+                    );
+                    p.galley(
+                        pos2(
+                            rect.right() - 14.0 - act_g.size().x,
+                            rect.center().y - act_g.size().y * 0.5,
+                        ),
+                        act_g,
+                        ACCENT,
+                    );
+                    if resp.on_hover_text("只读扫描 · 每类可单独勾选 · 清理前二次确认").clicked() {
+                        self.show_disk_clean = true;
+                        if self.disk_scan.is_none() && self.job.is_none() {
+                            self.start_disk_scan();
+                        }
+                    }
+                    ui.add_space(4.0);
+                }
             });
     }
 
@@ -1672,4 +1783,552 @@ impl App {
         }
         ui.add_space(16.0);
     }
+
+    // -----------------------------------------------------------------------
+    // C 盘清理页
+    // -----------------------------------------------------------------------
+
+    pub(super) fn disk_clean_ui(&mut self, ui: &mut egui::Ui) {
+        let busy = self.job.is_some();
+        let mut do_scan = false;
+        let mut do_clean = false;
+        let mut do_close = false;
+        let mut select_all = false;
+        let mut select_none = false;
+
+        // 标题行
+        ui.horizontal(|ui| {
+            paint_icon_tile(ui, Icon::Sparkles, 38.0, CYAN);
+            ui.add_space(2.0);
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                ui.label(bold("C 盘清理", 20.0, TEXT));
+                ui.label(label_text(
+                    "只读扫描系统垃圾、浏览器缓存与 Windows 更新残留 · 清理前二次确认",
+                    11.8,
+                    MUTED,
+                ));
+            });
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if small_action_button(ui, Some(Icon::Close), "关闭", ButtonKind::Ghost, true)
+                    .on_hover_text("返回软件卸载界面")
+                    .clicked()
+                {
+                    do_close = true;
+                }
+            });
+        });
+        ui.add_space(12.0);
+
+        // C 盘空间概览
+        let mut disk_space: Option<(u64, u64)> = None;
+        if let Some(scan) = &self.disk_scan {
+            if let (Some(free), Some(total)) = (scan.free_bytes, scan.total_bytes) {
+                disk_space = Some((free, total));
+            }
+        } else if let Some((free, total)) = util::disk_space(std::path::Path::new("C:\\")) {
+            disk_space = Some((free, total));
+        }
+        if let Some((free, total)) = disk_space {
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(14))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                        badge_icon(
+                            ui,
+                            &format!("C 盘可用 {}", util::format_size(free)),
+                            ACCENT,
+                            Icon::Box,
+                        );
+                        badge(
+                            ui,
+                            &format!("总容量 {}", util::format_size(total)),
+                            MUTED,
+                        );
+                        let used = total.saturating_sub(free);
+                        let pct = if total > 0 {
+                            used as f64 / total as f64 * 100.0
+                        } else {
+                            0.0
+                        };
+                        badge(
+                            ui,
+                            &format!("已使用 {pct:.0}%"),
+                            if pct >= 90.0 {
+                                RED
+                            } else if pct >= 75.0 {
+                                ORANGE
+                            } else {
+                                MUTED
+                            },
+                        );
+                    });
+                    ui.add_space(8.0);
+                    let ratio = if total > 0 {
+                        (total.saturating_sub(free) as f32 / total as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    let (bar_rect, _) =
+                        ui.allocate_exact_size(vec2(ui.available_width(), 8.0), Sense::hover());
+                    let bar_color = if ratio >= 0.9 {
+                        RED
+                    } else if ratio >= 0.75 {
+                        ORANGE
+                    } else {
+                        ACCENT
+                    };
+                    paint_progress_bar(ui.painter(), bar_rect, ratio, CARD_ALT, bar_color);
+                });
+            ui.add_space(10.0);
+        }
+
+        // 磁盘任务进度
+        let disk_job: Option<(String, Option<String>)> = self.job.as_ref().and_then(|job| {
+            match job.kind {
+                JobKind::DiskScan | JobKind::DiskClean => {
+                    Some((job.label.clone(), job.log.last().cloned()))
+                }
+                _ => None,
+            }
+        });
+        if let Some((label, last)) = disk_job {
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, alpha(ACCENT, 95)))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(16, 14))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        ui.add(egui::Spinner::new().size(18.0).color(ACCENT));
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 3.0;
+                            ui.label(bold(label, 13.5, ACCENT_LIGHT));
+                            if let Some(l) = last {
+                                ui.add(
+                                    egui::Label::new(label_text(l, 11.5, MUTED))
+                                        .wrap()
+                                        .selectable(false),
+                                );
+                            }
+                        });
+                    });
+                });
+            ui.add_space(10.0);
+        }
+
+        // 尚未扫描
+        let has_scan = self.disk_scan.is_some();
+        if !has_scan {
+            if !busy {
+                egui::Frame::NONE
+                    .fill(CARD_ALT)
+                    .stroke(Stroke::new(1.0, BORDER))
+                    .corner_radius(6.0)
+                    .inner_margin(Margin::same(16))
+                    .shadow(SHADOW_CARD)
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            paint_icon_tile(ui, Icon::Sparkles, 40.0, CYAN);
+                            ui.add_space(4.0);
+                            ui.vertical(|ui| {
+                                ui.spacing_mut().item_spacing.y = 4.0;
+                                ui.label(bold("尚未扫描 C 盘垃圾", 14.0, TEXT));
+                                ui.add(
+                                    egui::Label::new(label_text(
+                                        "扫描用户/系统临时文件、崩溃转储、错误报告、预读取与缩略图缓存、浏览器缓存，以及 Windows 更新下载缓存、传递优化缓存与 Windows.old。扫描过程只读，不会修改任何内容。",
+                                        12.6,
+                                        MUTED,
+                                    ))
+                                    .wrap()
+                                    .selectable(false),
+                                );
+                            });
+                        });
+                        ui.add_space(12.0);
+                        if action_button(
+                            ui,
+                            Some(Icon::Search),
+                            "开始扫描 C 盘",
+                            ButtonKind::Primary,
+                            !busy,
+                        )
+                        .clicked()
+                        {
+                            do_scan = true;
+                        }
+                    });
+            }
+            if do_scan {
+                self.start_disk_scan();
+            }
+            if do_close {
+                self.show_disk_clean = false;
+            }
+            return;
+        }
+
+        // 已扫描：概览
+        let Some(scan) = self.disk_scan.as_ref() else {
+            return;
+        };
+        let total_items = scan.items.len();
+        let checked_count = scan.items.iter().filter(|i| i.checked).count();
+        let checked_bytes: u64 = scan
+            .items
+            .iter()
+            .filter(|i| i.checked)
+            .map(|i| i.size)
+            .sum();
+        let checked_files: usize = scan
+            .items
+            .iter()
+            .filter(|i| i.checked)
+            .map(|i| i.file_count)
+            .sum();
+        let all_bytes: u64 = scan.items.iter().map(|i| i.size).sum();
+        let notes = scan.notes.clone();
+
+        if total_items == 0 {
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, alpha(GREEN, 95)))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(16))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal(|ui| {
+                        paint_icon_tile(ui, Icon::CheckCircle, 42.0, GREEN);
+                        ui.add_space(4.0);
+                        ui.vertical(|ui| {
+                            ui.spacing_mut().item_spacing.y = 4.0;
+                            ui.label(bold("C 盘很干净", 14.5, GREEN));
+                            ui.add(
+                                egui::Label::new(label_text(
+                                    "没有发现可清理的临时文件、浏览器缓存或更新残留。",
+                                    12.8,
+                                    TEXT_SOFT,
+                                ))
+                                .wrap()
+                                .selectable(false),
+                            );
+                        });
+                    });
+                });
+            ui.add_space(10.0);
+            if small_action_button(ui, Some(Icon::Refresh), "重新扫描", ButtonKind::Neutral, !busy)
+                .clicked()
+            {
+                do_scan = true;
+            }
+        } else {
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(16))
+                .shadow(SHADOW_CARD)
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                        ui.label(bold(format!("发现 {total_items} 类垃圾"), 15.5, TEXT));
+                        badge_icon(
+                            ui,
+                            &format!("已选 {checked_count} 项"),
+                            GREEN,
+                            Icon::Check,
+                        );
+                        badge_icon(
+                            ui,
+                            &format!("已选约 {}", util::format_size(checked_bytes)),
+                            ACCENT,
+                            Icon::Box,
+                        );
+                        badge(
+                            ui,
+                            &format!("总计约 {}", util::format_size(all_bytes)),
+                            MUTED,
+                        );
+                    });
+                    ui.label(label_text(
+                        format!(
+                            "已选 {} 个文件；默认勾选低风险且具备权限的项目，中风险项请确认后再勾选。",
+                            checked_files
+                        ),
+                        11.8,
+                        MUTED,
+                    ));
+                    ui.add_space(8.0);
+                    let ratio = if all_bytes > 0 {
+                        checked_bytes as f32 / all_bytes as f32
+                    } else {
+                        0.0
+                    };
+                    let (bar_rect, bar_resp) = ui.allocate_exact_size(
+                        vec2(ui.available_width(), 8.0),
+                        Sense::hover(),
+                    );
+                    paint_progress_bar(ui.painter(), bar_rect, ratio, CARD_ALT, ACCENT);
+                    bar_resp.on_hover_text("已选垃圾占全部可清理空间的比例");
+                    ui.add_space(10.0);
+                    ui.horizontal_wrapped(|ui| {
+                        ui.spacing_mut().item_spacing = vec2(8.0, 8.0);
+                        if action_button(
+                            ui,
+                            Some(Icon::Trash),
+                            &format!("清理选中项 ({checked_count})"),
+                            ButtonKind::TintedDanger,
+                            checked_count > 0 && !busy,
+                        )
+                        .on_hover_text("永久删除所选垃圾（不保留备份），清理前需二次确认")
+                        .clicked()
+                        {
+                            do_clean = true;
+                        }
+                        if action_button(
+                            ui,
+                            Some(Icon::Refresh),
+                            "重新扫描",
+                            ButtonKind::Neutral,
+                            !busy,
+                        )
+                        .clicked()
+                        {
+                            do_scan = true;
+                        }
+                        let (sep_rect, _) =
+                            ui.allocate_exact_size(vec2(1.0, 22.0), Sense::hover());
+                        ui.painter().rect_filled(sep_rect, 0.5, BORDER);
+                        if text_button(ui, "全选", ACCENT_LIGHT).clicked() {
+                            select_all = true;
+                        }
+                        if text_button(ui, "全不选", MUTED).clicked() {
+                            select_none = true;
+                        }
+                    });
+                });
+            ui.add_space(10.0);
+        }
+
+        if select_all && let Some(scan) = &mut self.disk_scan {
+            for it in &mut scan.items {
+                it.checked = true;
+            }
+        }
+        if select_none && let Some(scan) = &mut self.disk_scan {
+            for it in &mut scan.items {
+                it.checked = false;
+            }
+        }
+
+        // 清理报告
+        if let Some(rep) = self.disk_report.clone() {
+            render_disk_report(ui, &rep);
+            ui.add_space(10.0);
+        }
+
+        // 扫描提示
+        if !notes.is_empty() {
+            egui::Frame::NONE
+                .fill(CARD_ALT)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::symmetric(14, 10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    for n in &notes {
+                        ui.add(
+                            egui::Label::new(label_text(format!("· {n}"), 11.4, MUTED))
+                                .wrap()
+                                .selectable(false),
+                        );
+                    }
+                });
+            ui.add_space(10.0);
+        }
+
+        // 分类列表
+        let admin = winutil::is_admin();
+        for cat in diskclean::JunkCategory::ALL {
+            let mut indices: Vec<usize> = Vec::new();
+            if let Some(scan) = &self.disk_scan {
+                for (i, it) in scan.items.iter().enumerate() {
+                    if it.category == cat {
+                        indices.push(i);
+                    }
+                }
+            }
+            if indices.is_empty() {
+                continue;
+            }
+            let (icon, color) = match cat {
+                diskclean::JunkCategory::SystemTemp => (Icon::Trash, ACCENT),
+                diskclean::JunkCategory::BrowserCache => (Icon::Apps, CYAN),
+                diskclean::JunkCategory::WindowsUpdate => (Icon::Download, VIOLET),
+            };
+            section_header(ui, icon, color, cat.label(), Some(cat.hint()));
+            ui.add_space(8.0);
+            egui::Frame::NONE
+                .fill(CARD)
+                .stroke(Stroke::new(1.0, BORDER))
+                .corner_radius(6.0)
+                .inner_margin(Margin::same(10))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    ui.spacing_mut().item_spacing.y = 6.0;
+                    for i in &indices {
+                        if let Some(scan) = &mut self.disk_scan {
+                            let _ = admin;
+                            junk_row(ui, &mut scan.items[*i]);
+                        }
+                    }
+                });
+            ui.add_space(12.0);
+        }
+        ui.add_space(4.0);
+
+        if do_clean {
+            self.request_disk_clean();
+        }
+        if do_scan {
+            self.start_disk_scan();
+        }
+        if do_close {
+            self.show_disk_clean = false;
+        }
+    }
+}
+
+/// C 盘清理报告卡片。
+fn render_disk_report(ui: &mut egui::Ui, rep: &DiskCleanReport) {
+    let border = if rep.failed.is_empty() {
+        alpha(GREEN, 95)
+    } else {
+        alpha(ORANGE, 95)
+    };
+    egui::Frame::NONE
+        .fill(CARD)
+        .stroke(Stroke::new(1.0, border))
+        .corner_radius(6.0)
+        .inner_margin(Margin::same(14))
+        .shadow(SHADOW_CARD)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                paint_icon_tile(ui, Icon::CheckCircle, 34.0, GREEN);
+                ui.add_space(4.0);
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 3.0;
+                    ui.label(bold("C 盘清理报告", 14.5, TEXT));
+                    ui.label(label_text(
+                        format!(
+                            "完成时间：{} · 已选 {} 项",
+                            rep.finished_at, rep.selected
+                        ),
+                        11.2,
+                        FAINT,
+                    ));
+                });
+            });
+            ui.add_space(8.0);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 5.0);
+                badge_icon(ui, &format!("成功 {} 项", rep.removed_items), GREEN, Icon::Check);
+                badge_icon(
+                    ui,
+                    &format!("删除 {} 个文件", rep.removed_files),
+                    ACCENT,
+                    Icon::FileText,
+                );
+                badge_icon(
+                    ui,
+                    &format!("释放约 {}", util::format_size(rep.freed_bytes)),
+                    ACCENT,
+                    Icon::Box,
+                );
+                if !rep.pending_reboot.is_empty() {
+                    badge_icon(
+                        ui,
+                        &format!("待重启删除 {} 项", rep.pending_reboot.len()),
+                        ORANGE,
+                        Icon::Clock,
+                    );
+                }
+                if !rep.failed.is_empty() {
+                    badge_icon(
+                        ui,
+                        &format!("失败 {} 项", rep.failed.len()),
+                        RED,
+                        Icon::Alert,
+                    );
+                }
+            });
+            if !rep.pending_reboot.is_empty() {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(label_text(
+                        "以下项目被占用，已安排到下次重启后删除：",
+                        11.4,
+                        ORANGE,
+                    ))
+                    .wrap()
+                    .selectable(false),
+                );
+                for p in rep.pending_reboot.iter().take(4) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(p).font(FontId::monospace(11.0)).color(MUTED),
+                        )
+                        .wrap()
+                        .selectable(false),
+                    );
+                }
+                if rep.pending_reboot.len() > 4 {
+                    ui.label(label_text(
+                        format!("… 等 {} 项", rep.pending_reboot.len()),
+                        11.0,
+                        FAINT,
+                    ));
+                }
+            }
+            if !rep.failed.is_empty() {
+                ui.add_space(6.0);
+                ui.add(
+                    egui::Label::new(label_text("以下项目未能清理：", 11.4, ORANGE))
+                        .wrap()
+                        .selectable(false),
+                );
+                for (name, err) in rep.failed.iter().take(4) {
+                    ui.add(
+                        egui::Label::new(label_text(
+                            format!("{name}：{}", util::truncate(err, 160)),
+                            11.2,
+                            MUTED,
+                        ))
+                        .wrap()
+                        .selectable(false),
+                    );
+                }
+                if rep.failed.len() > 4 {
+                    ui.label(label_text(
+                        format!("… 等 {} 项", rep.failed.len()),
+                        11.0,
+                        FAINT,
+                    ));
+                }
+            }
+        });
 }

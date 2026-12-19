@@ -13,6 +13,7 @@ use egui::{
 };
 
 use crate::clean;
+use crate::diskclean::{self, DiskCleanReport, DiskScan};
 use crate::icons;
 use crate::log;
 use crate::model::{
@@ -82,6 +83,8 @@ enum BgEvent {
     UninstallDone(Result<UninstallOutcome, String>),
     ScanDone(String, ScanResult),
     CleanDone(InstalledApp, Result<CleanReport, String>),
+    DiskScanDone(DiskScan),
+    DiskCleanDone(DiskCleanReport),
     RestoreDone(PathBuf, RestoreReport),
     PurgeDone(PathBuf, Result<(), String>),
     /// 查询更新结果 + 是否用户手动触发
@@ -95,6 +98,8 @@ enum JobKind {
     Uninstall,
     Scan,
     Clean,
+    DiskScan,
+    DiskClean,
     Restore,
     Purge,
 }
@@ -124,6 +129,11 @@ enum Dialog {
     },
     Purge {
         entry: QuarantineEntry,
+    },
+    DiskClean {
+        items: usize,
+        files: usize,
+        bytes: u64,
     },
 }
 
@@ -224,6 +234,13 @@ struct App {
     show_quarantine: bool,
     quarantine: Vec<QuarantineEntry>,
 
+    /// 是否展示「C 盘清理」页面（替代中间面板的软件详情/欢迎页）。
+    show_disk_clean: bool,
+    /// 最近一次 C 盘垃圾扫描结果。
+    disk_scan: Option<DiskScan>,
+    /// 最近一次 C 盘清理报告。
+    disk_report: Option<DiskCleanReport>,
+
     /// 仅在设置 `DEEPCLEAN_QA_SHOT=<目录>` 时启用：自动切换状态并逐张截图，用于界面回归检查。
     qa: Option<QaRun>,
     qa_scroll: f32,
@@ -268,6 +285,10 @@ const QA_SCENES: &[QaScene] = &[
     QaScene { name: "08_scan_popup", kind: 8, scroll: 0.0 },
     QaScene { name: "07_dialog_restore", kind: 7, scroll: 0.0 },
     QaScene { name: "09_update_dialog", kind: 9, scroll: 0.0 },
+    QaScene { name: "10_disk_clean", kind: 10, scroll: 0.0 },
+    QaScene { name: "11_disk_clean_scrolled", kind: 10, scroll: 420.0 },
+    QaScene { name: "12_disk_dialog", kind: 11, scroll: 0.0 },
+    QaScene { name: "13_disk_report", kind: 12, scroll: 300.0 },
 ];
 
 mod dialogs;
@@ -336,6 +357,9 @@ impl App {
             status,
             show_quarantine: false,
             quarantine,
+            show_disk_clean: false,
+            disk_scan: None,
+            disk_report: None,
             qa: std::env::var_os("DEEPCLEAN_QA_SHOT").map(|d| QaRun {
                 dir: PathBuf::from(d),
                 stage: 0,
@@ -596,6 +620,63 @@ impl App {
         });
     }
 
+    fn start_disk_scan(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        self.disk_report = None;
+        let label = "正在扫描 C 盘垃圾文件…".to_string();
+        self.spawn_job(JobKind::DiskScan, label, move |_tx, _ctx, _skip| {
+            let res = diskclean::scan();
+            BgEvent::DiskScanDone(res)
+        });
+    }
+
+    fn request_disk_clean(&mut self) {
+        if self.job.is_some() {
+            return;
+        }
+        let Some(scan) = &self.disk_scan else {
+            self.notice = Some(Notice::error("请先扫描 C 盘垃圾。"));
+            return;
+        };
+        let checked: Vec<&diskclean::JunkItem> =
+            scan.items.iter().filter(|i| i.checked).collect();
+        if checked.is_empty() {
+            self.notice = Some(Notice::error("请先勾选要清理的项目。"));
+            return;
+        }
+        let items = checked.len();
+        let files: usize = checked.iter().map(|i| i.file_count).sum();
+        let bytes: u64 = checked.iter().map(|i| i.size).sum();
+        self.dialog_ack = false;
+        self.dialog = Some(Dialog::DiskClean {
+            items,
+            files,
+            bytes,
+        });
+    }
+
+    fn start_disk_clean(&mut self) {
+        let Some(scan) = &self.disk_scan else {
+            return;
+        };
+        let items: Vec<diskclean::JunkItem> = scan
+            .items
+            .iter()
+            .filter(|i| i.checked)
+            .cloned()
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let label = format!("正在清理 {} 项 C 盘垃圾…", items.len());
+        self.spawn_job(JobKind::DiskClean, label, move |_tx, _ctx, _skip| {
+            let report = diskclean::clean(&items);
+            BgEvent::DiskCleanDone(report)
+        });
+    }
+
 
     // -----------------------------------------------------------------------
     // 事件处理
@@ -768,6 +849,45 @@ impl App {
                         }
                     }
                 }
+                BgEvent::DiskScanDone(res) => {
+                    self.job = None;
+                    let total = res.items.len();
+                    let checked = res.items.iter().filter(|i| i.checked).count();
+                    let bytes: u64 =
+                        res.items.iter().filter(|i| i.checked).map(|i| i.size).sum();
+                    let sum = format!(
+                        "C 盘清理扫描完成：发现 {total} 项垃圾，默认勾选 {checked} 项（约 {}）。",
+                        util::format_size(bytes)
+                    );
+                    self.status = sum.clone();
+                    self.disk_scan = Some(res);
+                    self.notice = Some(Notice::info(sum));
+                }
+                BgEvent::DiskCleanDone(report) => {
+                    self.job = None;
+                    let summary = format!(
+                        "C 盘清理完成：成功 {} 项，删除 {} 个文件，释放约 {}；待重启删除 {} 项，失败 {} 项。",
+                        report.removed_items,
+                        report.removed_files,
+                        util::format_size(report.freed_bytes),
+                        report.pending_reboot.len(),
+                        report.failed.len()
+                    );
+                    self.status = summary.clone();
+                    self.notice = Some(if report.failed.is_empty() {
+                        Notice::info(summary)
+                    } else {
+                        Notice::error(format!("{summary} 失败原因见清理报告。"))
+                    });
+                    self.disk_report = Some(report);
+                    // 清理后自动重新扫描，刷新剩余垃圾列表。
+                    if self.job.is_none() {
+                        let label = "正在重新扫描 C 盘垃圾文件…".to_string();
+                        self.spawn_job(JobKind::DiskScan, label, move |_tx, _ctx, _skip| {
+                            BgEvent::DiskScanDone(diskclean::scan())
+                        });
+                    }
+                }
                 BgEvent::RestoreDone(dir, rep) => {
                     self.job = None;
                     self.refresh_quarantine();
@@ -885,6 +1005,7 @@ impl App {
             return;
         }
         self.current_app = Some(app);
+        self.show_disk_clean = false;
         self.items.clear();
         self.notes.clear();
         self.scanned = false; self.scan_popup = false;
@@ -1043,6 +1164,9 @@ impl App {
         self.dialog = None;
         self.dialog_ack = false;
         self.show_quarantine = false;
+        self.show_disk_clean = false;
+        self.disk_scan = None;
+        self.disk_report = None;
         self.group_open = [true; 7];
         self.qa_scroll = 0.0;
         self.update = UpdateState::Idle;
@@ -1148,6 +1272,34 @@ impl App {
                 self.qa_reset();
                 self.update = UpdateState::Available(qa_release());
                 self.update_dialog = true;
+            }
+            10..=12 => {
+                self.qa_reset();
+                self.show_disk_clean = true;
+                self.disk_scan = Some(qa_disk_scan());
+                match stage {
+                    11 => {
+                        self.dialog_ack = false;
+                        if let Some(scan) = &self.disk_scan {
+                            let checked: Vec<&diskclean::JunkItem> =
+                                scan.items.iter().filter(|i| i.checked).collect();
+                            self.dialog = Some(Dialog::DiskClean {
+                                items: checked.len(),
+                                files: checked.iter().map(|i| i.file_count).sum(),
+                                bytes: checked.iter().map(|i| i.size).sum(),
+                            });
+                        }
+                    }
+                    12 => {
+                        self.disk_report = Some(qa_disk_report());
+                        if let Some(scan) = &mut self.disk_scan {
+                            for it in &mut scan.items {
+                                it.checked = false;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
             }
             _ => {}
         }

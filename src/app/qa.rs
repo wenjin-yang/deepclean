@@ -206,6 +206,201 @@ pub(super) fn qa_report() -> CleanReport {
     }
 }
 
+pub(super) fn qa_disk_scan() -> DiskScan {
+    use crate::diskclean::{JunkCategory, JunkItem, JunkTargets};
+    let mk = |category: JunkCategory,
+              source: &str,
+              display: &str,
+              size: u64,
+              file_count: usize,
+              risk: Risk,
+              checked: bool,
+              requires_admin: bool,
+              note: &str| {
+        JunkItem {
+            category,
+            source: source.to_string(),
+            display: display.to_string(),
+            targets: if category == JunkCategory::WindowsUpdate
+                && source.contains("Windows.old")
+            {
+                JunkTargets::Dir(PathBuf::from(display))
+            } else {
+                JunkTargets::Contents(vec![PathBuf::from(display)])
+            },
+            size,
+            file_count,
+            risk,
+            checked,
+            requires_admin,
+            note: note.to_string(),
+        }
+    };
+    let items = vec![
+        mk(
+            JunkCategory::SystemTemp,
+            "用户临时文件",
+            r"C:\Users\Demo\AppData\Local\Temp",
+            432_013_312,
+            812,
+            Risk::Low,
+            true,
+            false,
+            "程序运行时产生的临时文件；正在使用的文件会被跳过或安排到重启后删除。",
+        ),
+        mk(
+            JunkCategory::SystemTemp,
+            "系统临时文件",
+            r"C:\Windows\Temp",
+            90_177_536,
+            34,
+            Risk::Low,
+            true,
+            true,
+            "系统服务与安装程序使用的临时目录；需要管理员权限。",
+        ),
+        mk(
+            JunkCategory::SystemTemp,
+            "崩溃转储 (CrashDumps)",
+            r"C:\Users\Demo\AppData\Local\CrashDumps",
+            146_800_640,
+            6,
+            Risk::Low,
+            true,
+            false,
+            "应用程序崩溃时生成的转储文件，仅用于排查崩溃原因。",
+        ),
+        mk(
+            JunkCategory::SystemTemp,
+            "Windows 错误报告（当前用户）",
+            r"C:\Users\Demo\AppData\Local\Microsoft\Windows\WER",
+            23_068_672,
+            128,
+            Risk::Low,
+            true,
+            false,
+            "Windows 错误报告队列与归档。",
+        ),
+        mk(
+            JunkCategory::SystemTemp,
+            "预读取缓存 (Prefetch)",
+            r"C:\Windows\Prefetch",
+            18_874_368,
+            47,
+            Risk::Low,
+            true,
+            true,
+            "预读取缓存，清理后首次启动略慢，系统会自动重建；需要管理员权限。",
+        ),
+        mk(
+            JunkCategory::SystemTemp,
+            "缩略图与图标缓存",
+            r"C:\Users\Demo\AppData\Local\Microsoft\Windows\Explorer",
+            33_554_432,
+            12,
+            Risk::Low,
+            true,
+            false,
+            "资源管理器生成的缩略图/图标缓存，系统会自动重建；正在使用的文件会尝试安排重启后删除。",
+        ),
+        mk(
+            JunkCategory::BrowserCache,
+            "Google Chrome 缓存",
+            r"C:\Users\Demo\AppData\Local\Google\Chrome\User Data\Default\Cache\Cache_Data 等 8 个缓存目录",
+            1_300_234_240,
+            940,
+            Risk::Low,
+            true,
+            false,
+            "仅清理网页缓存与代码缓存，不影响密码、书签与历史记录；正在运行的浏览器可能占用部分文件。",
+        ),
+        mk(
+            JunkCategory::BrowserCache,
+            "Microsoft Edge 缓存",
+            r"C:\Users\Demo\AppData\Local\Microsoft\Edge\User Data\Default\Cache\Cache_Data 等 5 个缓存目录",
+            281_018_368,
+            210,
+            Risk::Low,
+            true,
+            false,
+            "仅清理网页缓存与代码缓存，不影响密码、书签与历史记录；正在运行的浏览器可能占用部分文件。",
+        ),
+        mk(
+            JunkCategory::BrowserCache,
+            "Mozilla Firefox 缓存",
+            r"C:\Users\Demo\AppData\Local\Mozilla\Firefox\Profiles\abcd1234.default-release\cache2 等 2 个缓存目录",
+            67_108_864,
+            88,
+            Risk::Low,
+            true,
+            false,
+            "仅清理网页缓存与启动缓存，不影响密码、书签与历史记录。",
+        ),
+        mk(
+            JunkCategory::WindowsUpdate,
+            "Windows 更新下载缓存",
+            r"C:\Windows\SoftwareDistribution\Download",
+            1_718_986_752,
+            24,
+            Risk::Low,
+            true,
+            true,
+            "Windows 更新下载的安装包缓存；清理后不影响已安装的更新，需要管理员权限。",
+        ),
+        mk(
+            JunkCategory::WindowsUpdate,
+            "传递优化缓存",
+            r"C:\Windows\SoftwareDistribution\DeliveryOptimization 等 2 处",
+            195_035_136,
+            12,
+            Risk::Low,
+            true,
+            true,
+            "Windows 更新与商店应用的 P2P 下载缓存；需要管理员权限，部分文件可能受系统权限保护而无法删除。",
+        ),
+        mk(
+            JunkCategory::WindowsUpdate,
+            "旧版 Windows 备份 (Windows.old)",
+            r"C:\Windows.old",
+            13_314_521_088,
+            48_213,
+            Risk::Medium,
+            false,
+            true,
+            "升级 Windows 时保留的旧系统备份，删除后无法回退到之前版本；需要管理员权限，默认不勾选。",
+        ),
+    ];
+    DiskScan {
+        items,
+        notes: vec![
+            "未以管理员身份运行：系统临时文件、Windows 更新残留与 Windows.old 可能需要管理员权限才能清理。"
+                .to_string(),
+            "仅清理勾选的缓存与临时文件，不会触碰系统关键目录与个人文档。".to_string(),
+        ],
+        free_bytes: Some(36_507_435_008),
+        total_bytes: Some(255_420_137_472),
+    }
+}
+
+pub(super) fn qa_disk_report() -> DiskCleanReport {
+    DiskCleanReport {
+        selected: 9,
+        removed_items: 9,
+        removed_files: 1_284,
+        freed_bytes: 4_567_890_176,
+        pending_reboot: vec![
+            r"C:\Users\Demo\AppData\Local\Temp\~DF4A2B.tmp".to_string(),
+            r"C:\Windows\Temp\cab_1234_0.cab".to_string(),
+        ],
+        failed: vec![(
+            "传递优化缓存".to_string(),
+            r"2 个目标失败，如 C:\Windows\ServiceProfiles\NetworkService\AppData\Local\Microsoft\Windows\DeliveryOptimization\cache\x.dat：删除失败: 拒绝访问（需要管理员权限）".to_string(),
+        )],
+        skipped_items: 0,
+        finished_at: "2026-12-19 10:24:08".to_string(),
+    }
+}
+
 pub(super) fn qa_procs(app: &InstalledApp) -> Vec<ProcInfo> {
     let base = app.install_folder_name();
     let stem = if base.is_empty() {

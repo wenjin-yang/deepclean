@@ -39,6 +39,7 @@ src/model.rs          核心数据类型（InstalledApp、Leftover、风险等�
 src/reg.rs            注册表读写封装
 src/scan/             残留扫描（文件、快捷方式、注册表、服务、计划任务……只读）
 src/clean.rs          清理执行（隔离备份 / 永久删除 / 重启后删除）
+src/diskclean.rs      C 盘清理：临时文件 / 浏览器缓存 / Windows 更新残留的只读扫描与永久删除
 src/quarantine.rs     隔离区备份与还原、manifest.json
 src/uninstall.rs      卸载命令构建（UninstallString / QuietUninstallString / msiexec）
 src/util.rs           路径、大小、日期格式化等通用工具
@@ -101,7 +102,7 @@ src/storeapps.rs      Microsoft Store / UWP 应用枚举（PowerShell Get-AppxPa
 - 界面文案、注释使用简体中文；代码标识符使用英文。
 - 不引入新依赖前先确认确有必要；`windows-sys` 已启用 `Win32_Foundation`、`Win32_UI_Shell`、`Win32_UI_WindowsAndMessaging`、`Win32_Graphics_Gdi`、`Win32_Storage_FileSystem`、`Win32_System_Threading`、`Win32_System_Console` 等 feature，新增 API 时在 `Cargo.toml` 对应追加 feature。
 - 临时文件遵循“运行时解析系统临时目录（`std::env::temp_dir()`）+ 项目子目录 + 用后清理”，禁止硬编码 `/tmp` 或 `C:\Temp`。
-- 安全约束：扫描必须保持只读；清理必须默认走隔离备份，永久删除必须经二次确认（确认勾选框）；系统关键路径与注册表容器必须保持受保护，不得放宽。
+- 安全约束：扫描必须保持只读；清理必须默认走隔离备份，永久删除必须经二次确认（确认勾选框）；系统关键路径与注册表容器必须保持受保护，不得放宽。C 盘清理功能只处理 `diskclean::is_trusted_root` 白名单内的缓存/临时目录（`%TEMP%`、`Windows\Temp`、`Windows\Prefetch`、WER/CrashDumps、浏览器 Cache、`SoftwareDistribution\Download`、DeliveryOptimization、`Windows.old` 等），删除前仍会逐项校验 `util::is_protected_path`；不得放宽白名单。
 - 提交前确认 `git status` 干净、`cargo build --release` 通过，提交信息使用 `<type>(scope): summary`（如 `fix(ui): reserve scrollbar gutter`），改完后推送到 `origin main`。
 
 ## Git

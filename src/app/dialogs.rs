@@ -526,6 +526,7 @@ impl App {
             } => "clean_permanent",
             Dialog::Restore { .. } => "restore",
             Dialog::Purge { .. } => "purge",
+            Dialog::DiskClean { .. } => "disk_clean",
         };
         // 同扫描弹窗：遮罩与内容必须在同一层，否则点到遮罩后遮罩会跑到窗口上面，
         // 对话框就再也点不动了。
@@ -587,6 +588,7 @@ impl App {
             Dialog::Clean { mode, procs } => self.start_clean(mode, procs),
             Dialog::Restore { entry } => self.start_restore(entry.dir),
             Dialog::Purge { entry } => self.start_purge(entry.dir),
+            Dialog::DiskClean { .. } => self.start_disk_clean(),
         }
     }
 
@@ -808,6 +810,78 @@ impl App {
                         });
                     }
                 }
+            }
+            Dialog::DiskClean {
+                items,
+                files,
+                bytes,
+            } => {
+                dialog_header(
+                    ui,
+                    Icon::Trash,
+                    RED,
+                    "确认清理 C 盘垃圾",
+                    &format!(
+                        "{} 项 · {} 个文件 · 约 {}",
+                        items,
+                        files,
+                        util::format_size(*bytes)
+                    ),
+                );
+                ui.add_space(12.0);
+                ui.add(
+                    egui::Label::new(bold(
+                        format!(
+                            "即将永久删除 {} 项垃圾（约 {}），不保留任何备份。",
+                            items,
+                            util::format_size(*bytes)
+                        ),
+                        13.5,
+                        RED,
+                    ))
+                    .wrap()
+                    .selectable(false),
+                );
+                ui.add_space(8.0);
+                bullet_list(
+                    ui,
+                    &[
+                        "仅删除临时/缓存目录中的文件，不会触碰系统关键目录与个人文档；",
+                        "正在使用中的文件会尝试安排到重启后删除，并在报告中标注；",
+                        "Windows.old 删除后无法回退到之前的系统版本；",
+                        "此操作不可恢复，请确认后再继续。",
+                    ],
+                    MUTED,
+                );
+                ui.add_space(6.0);
+                inline_warning(
+                    ui,
+                    ORANGE,
+                    "此操作不可恢复！被清理的临时文件、浏览器缓存与更新缓存将无法还原。",
+                );
+                ui.add_space(10.0);
+                check_box(
+                    ui,
+                    &mut self.dialog_ack,
+                    "我已知晓此操作不可恢复，仍要永久清理",
+                );
+                ui.add_space(16.0);
+                dialog_footer(ui, |ui| {
+                    if action_button(
+                        ui,
+                        Some(Icon::Trash),
+                        "永久清理",
+                        ButtonKind::Danger,
+                        self.dialog_ack,
+                    )
+                    .clicked()
+                    {
+                        out.confirm = true;
+                    }
+                    if action_button(ui, None, "取消", ButtonKind::Neutral, true).clicked() {
+                        out.cancel = true;
+                    }
+                });
             }
             Dialog::Restore { entry } => {
                 dialog_header(ui, Icon::Restore, ACCENT, "确认还原", &entry.app_name);

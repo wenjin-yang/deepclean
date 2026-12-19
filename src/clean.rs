@@ -436,7 +436,7 @@ fn move_into_quarantine(src: &Path, dst: &Path) -> Result<bool, String> {
 }
 
 /// 使用 MoveFileExW 把目录树中的文件和目录安排到重启后删除，返回成功安排的数量。
-fn schedule_delete_tree(dir: &Path) -> usize {
+pub(crate) fn schedule_delete_tree(dir: &Path) -> usize {
     let mut files: Vec<PathBuf> = Vec::new();
     let mut dirs: Vec<PathBuf> = Vec::new();
     for entry in walkdir::WalkDir::new(dir)

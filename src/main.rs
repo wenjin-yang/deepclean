@@ -3,6 +3,7 @@
 mod app;
 mod apps;
 mod clean;
+mod diskclean;
 mod elevate;
 mod icons;
 mod log;

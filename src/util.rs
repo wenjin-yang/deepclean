@@ -665,7 +665,8 @@ pub fn is_protected_path(path: &Path) -> bool {
         return true;
     }
 
-    // Windows 目录下只允许清理 Prefetch 的 .pf 文件，以及 Windows\Temp 下的子项。
+    // Windows 目录下只允许清理 Prefetch 的 .pf 文件、Windows\Temp 子项、
+    // Windows 更新下载缓存与传递优化缓存的子项。
     if p.starts_with(&(windir.clone() + "\\")) {
         let prefetch = format!("{windir}\\prefetch\\");
         if p.starts_with(&prefetch) && p.ends_with(".pf") {
@@ -675,9 +676,57 @@ pub fn is_protected_path(path: &Path) -> bool {
         if p.starts_with(&wtemp) {
             return false;
         }
+        let wu_download = format!("{windir}\\softwaredistribution\\download\\");
+        if p.starts_with(&wu_download) {
+            return false;
+        }
+        let do_cache = format!("{windir}\\softwaredistribution\\deliveryoptimization\\");
+        if p.starts_with(&do_cache) {
+            return false;
+        }
+        let do_cache_net = format!(
+            "{windir}\\serviceprofiles\\networkservice\\appdata\\local\\microsoft\\windows\\deliveryoptimization\\"
+        );
+        if p.starts_with(&do_cache_net) {
+            return false;
+        }
         return true;
     }
     false
+}
+
+/// 查询路径所在磁盘的（可用字节，总字节数）。
+pub fn disk_space(path: &Path) -> Option<(u64, u64)> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
+        let wide: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+        let mut free = 0u64;
+        let mut total = 0u64;
+        let ok = unsafe {
+            GetDiskFreeSpaceExW(
+                wide.as_ptr(),
+                &mut free,
+                &mut total,
+                std::ptr::null_mut(),
+            )
+        };
+        if ok != 0 {
+            Some((free, total))
+        } else {
+            None
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        None
+    }
 }
 
 /// 注册表关键容器保护。hive 为 HKLM/HKCU，path 为 hive 下的路径。
